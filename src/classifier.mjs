@@ -9,7 +9,7 @@ MATCH (match=true) ONLY IF the message is OFFERING an apartment that fits ALL of
 Important:
 - If rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
 - Format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A" if unspecified.
-- Format dates compactly like "May-Nov 2027 (6m)" or "Apr 2027 (6-7m)".
+- For dates, copy ONLY the exact availability/start date or range stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
 - If dates or room setup are ambiguous but plausible for a full 6-month spring 2027 apartment, prefer match=true so the user doesn't miss a lead.
 - Keep summary to ONE ultra-short factual sentence (max 15 words).`;
 

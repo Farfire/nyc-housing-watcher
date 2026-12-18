@@ -203,12 +203,12 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
       match: true,
       rent: "$2,800/mo",
       size: "Studio",
-      dates: "May-Nov 2027 (6m)",
+      dates: "May 10, 2027",
       neighborhood: "Midtown West",
       summary: "Furnished studio available in Midtown West.",
     }));
 
-  // Cycle 1: 2 cross-posts -> 1 merged Slack message with bulleted Groups and wa.me link, no Unknown
+  // Cycle 1: 2 cross-posts -> 1 merged Slack message with bulleted Groups, exact date, no phone link or Unknown
   const s1 = await processPending({
     store,
     watchGroups: WATCH_GROUPS,
@@ -221,7 +221,8 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   assert.equal(s1.notified, 1);
   assert.equal(sent.length, 1);
   assert.doesNotMatch(sent[0], /Unknown/);
-  assert.match(sent[0], /https:\/\/wa\.me\/19175551234/);
+  assert.doesNotMatch(sent[0], /wa\.me/);
+  assert.match(sent[0], /\*Available:\* May 10, 2027/);
   assert.match(sent[0], /\*Groups:\*\n• Group A\n• Group B$/);
   assert.doesNotMatch(sent[0], /🔁/);
 

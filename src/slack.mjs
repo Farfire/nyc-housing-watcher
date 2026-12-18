@@ -2,22 +2,17 @@ export function formatSlackAlert(msg, info, { groups = [msg.group_name], isRepos
   const rent = info.rent && info.rent !== "Not mentioned" ? info.rent : "Rent N/A";
   const size = info.size || "Size N/A";
   const area = info.neighborhood || "NYC";
-  const dates = info.dates || "Dates N/A";
   const prefix = isRepost ? "🔁 *Repost* · " : "";
 
-  const lines = [
-    `${prefix}🏠 *${rent} · ${size} · ${area}*`,
-    `*Dates:* ${dates}`,
-    info.summary,
-  ];
+  const lines = [`${prefix}🏠 *${rent} · ${size} · ${area}*`];
 
-  const hasSender = msg.sender && msg.sender !== "Unknown" && !msg.sender.endsWith("@lid");
-  if (msg.sender_phone) {
-    const label = hasSender ? `DM ${msg.sender}` : `DM +${msg.sender_phone}`;
-    lines.push(`<https://wa.me/${msg.sender_phone}|${label} on WhatsApp>`);
-  } else if (hasSender) {
-    lines.push(`*Posted by:* ${msg.sender}`);
-  }
+  const avail = info.dates && info.dates !== "N/A" && info.dates !== "Not mentioned" ? info.dates : "";
+  if (avail) lines.push(`*Available:* ${avail}`);
+
+  lines.push(info.summary);
+
+  const hasName = msg.sender && msg.sender !== "Unknown" && !msg.sender.endsWith("@lid") && !msg.sender.startsWith("+");
+  if (hasName) lines.push(`*By:* ${msg.sender}`);
 
   const uniqueGroups = [...new Set(groups.filter(Boolean))];
   if (uniqueGroups.length <= 1) {
