@@ -189,3 +189,63 @@ test("catches up automatically after a Gemini outage", async () => {
   assert.equal(store.getUnclassified().length, 0);
   store.close();
 });
+
+test("merges cross-posts within one batch with bulleted groups and tags later similar posts as Repost", async () => {
+  const store = openStore(":memory:");
+  const listing = "Furnished studio available in Midtown West starting May 2027 for 6 months, $2800/mo.";
+  store.enqueueMessage({ id: "c1", groupJid: "111@g.us", groupName: "Group A", sender: "Unknown", senderPhone: "19175551234", ts: 400, text: listing });
+  store.enqueueMessage({ id: "c2", groupJid: "222@g.us", groupName: "Group B", sender: "Unknown", senderPhone: "19175551234", ts: 401, text: listing });
+
+  const sent = [];
+  const classify = async (batch) =>
+    batch.map((m) => ({
+      id: m.id,
+      match: true,
+      rent: "$2,800/mo",
+      size: "Studio",
+      dates: "May-Nov 2027 (6m)",
+      neighborhood: "Midtown West",
+      summary: "Furnished studio available in Midtown West.",
+    }));
+
+  // Cycle 1: 2 cross-posts -> 1 merged Slack message with bulleted Groups and wa.me link, no Unknown
+  const s1 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify,
+    sendSlack: async (msg, info, opts) => {
+      sent.push(formatSlackAlert(msg, info, opts));
+      return "1700000000.000400";
+    },
+  });
+  assert.equal(s1.notified, 1);
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0], /Unknown/);
+  assert.match(sent[0], /https:\/\/wa\.me\/19175551234/);
+  assert.match(sent[0], /\*Groups:\*\n• Group A\n• Group B$/);
+  assert.doesNotMatch(sent[0], /🔁/);
+
+  // Cycle 2: later very similar repost -> sends again tagged with 🔁 *Repost*
+  store.enqueueMessage({
+    id: "c3",
+    groupJid: "111@g.us",
+    groupName: "Group A",
+    sender: "Emma",
+    ts: 900,
+    text: "Furnished studio available in Midtown West starting May 2027 for 6 months, $2800/mo! Still available.",
+  });
+  const s2 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify,
+    sendSlack: async (msg, info, opts) => {
+      sent.push(formatSlackAlert(msg, info, opts));
+      return "1700000000.000500";
+    },
+  });
+  assert.equal(s2.notified, 1);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1], /^🔁 \*Repost\* · 🏠/);
+  assert.match(sent[1], /\*Group:\* Group A$/);
+  store.close();
+});

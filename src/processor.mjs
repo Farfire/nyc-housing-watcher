@@ -1,5 +1,26 @@
 const BATCH_SIZE = 20;
 
+function tokenSet(text) {
+  return new Set(
+    String(text || "")
+      .toLowerCase()
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length > 1)
+  );
+}
+
+export function isSimilarText(a, b, threshold = 0.75) {
+  const sa = tokenSet(a);
+  const sb = tokenSet(b);
+  if (!sa.size || !sb.size) return false;
+  let inter = 0;
+  for (const w of sa) if (sb.has(w)) inter += 1;
+  return inter / (sa.size + sb.size - inter) >= threshold;
+}
+
 export async function processPending({ store, watchGroups, classify, sendSlack }) {
   const stats = { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0 };
 
@@ -35,17 +56,33 @@ export async function processPending({ store, watchGroups, classify, sendSlack }
     }
   }
 
-  // 2) Deliver all matched messages that lack a verified Slack delivery timestamp
+  // 2) Merge cross-posts within the current unsent batch, and flag later reposts with 🔁
   const unsent = store.getUnsentMatches(50);
-  for (const msg of unsent) {
-    const info = JSON.parse(msg.match_json || "{}");
-    try {
-      const slackTs = await sendSlack(msg, info);
-      store.markNotified(msg.id, slackTs);
-      stats.notified += 1;
-    } catch (err) {
-      store.markFailed(msg.id, "slack_failed", err);
-      stats.errors += 1;
+  if (unsent.length) {
+    const priorNotified = store.getRecentNotified(200);
+    const clusters = [];
+    for (const msg of unsent) {
+      const existing = clusters.find((c) => isSimilarText(c.lead.text, msg.text));
+      if (existing) {
+        existing.msgs.push(msg);
+      } else {
+        clusters.push({ lead: msg, msgs: [msg] });
+      }
+    }
+
+    for (const cluster of clusters) {
+      const lead = cluster.lead;
+      const info = JSON.parse(lead.match_json || "{}");
+      const groups = [...new Set(cluster.msgs.map((m) => m.group_name))];
+      const isRepost = priorNotified.some((p) => isSimilarText(p.text, lead.text));
+      try {
+        const slackTs = await sendSlack(lead, info, { groups, isRepost });
+        for (const m of cluster.msgs) store.markNotified(m.id, slackTs);
+        stats.notified += 1;
+      } catch (err) {
+        for (const m of cluster.msgs) store.markFailed(m.id, "slack_failed", err);
+        stats.errors += cluster.msgs.length;
+      }
     }
   }
 

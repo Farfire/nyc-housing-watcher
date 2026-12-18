@@ -9,6 +9,7 @@ export function openStore(dbPath) {
       group_jid TEXT NOT NULL,
       group_name TEXT NOT NULL,
       sender TEXT NOT NULL,
+      sender_phone TEXT,
       ts INTEGER NOT NULL,
       text TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending',
@@ -29,9 +30,14 @@ export function openStore(dbPath) {
     );
   `);
 
+  // Safe migration for existing SQLite volumes created before sender_phone existed.
+  try {
+    db.exec("ALTER TABLE messages ADD COLUMN sender_phone TEXT");
+  } catch {}
+
   const insertMsg = db.prepare(`
-    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, ts, text, status, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, ts, text, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
   `);
   const upsertWmOnMsg = db.prepare(`
     INSERT INTO watermarks (group_jid, group_name, last_msg_ts, last_checked_at)
@@ -48,17 +54,24 @@ export function openStore(dbPath) {
       last_checked_at = excluded.last_checked_at
   `);
   const selectUnclassified = db.prepare(`
-    SELECT id, group_jid, group_name, sender, ts, text
+    SELECT id, group_jid, group_name, sender, sender_phone, ts, text
     FROM messages
     WHERE status IN ('pending', 'classify_failed')
     ORDER BY ts ASC
     LIMIT ?
   `);
   const selectUnsentMatches = db.prepare(`
-    SELECT id, group_jid, group_name, sender, ts, text, match_json
+    SELECT id, group_jid, group_name, sender, sender_phone, ts, text, match_json
     FROM messages
     WHERE is_match = 1 AND (slack_ts IS NULL OR status = 'slack_failed')
     ORDER BY ts ASC
+    LIMIT ?
+  `);
+  const selectRecentNotified = db.prepare(`
+    SELECT id, text, updated_at
+    FROM messages
+    WHERE status = 'notified'
+    ORDER BY updated_at DESC
     LIMIT ?
   `);
   const updateSkipped = db.prepare(`
@@ -80,9 +93,9 @@ export function openStore(dbPath) {
 
   return {
     db,
-    enqueueMessage({ id, groupJid, groupName, sender, ts, text }) {
+    enqueueMessage({ id, groupJid, groupName, sender, senderPhone = null, ts, text }) {
       const now = Date.now();
-      const info = insertMsg.run(id, groupJid, groupName, sender, ts, text, now);
+      const info = insertMsg.run(id, groupJid, groupName, sender, senderPhone, ts, text, now);
       upsertWmOnMsg.run(groupJid, groupName, ts);
       return info.changes > 0;
     },
@@ -91,6 +104,9 @@ export function openStore(dbPath) {
     },
     getUnsentMatches(limit = 50) {
       return selectUnsentMatches.all(limit);
+    },
+    getRecentNotified(limit = 200) {
+      return selectRecentNotified.all(limit);
     },
     markSkipped(id) {
       updateSkipped.run(Date.now(), id);

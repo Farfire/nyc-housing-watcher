@@ -59,7 +59,7 @@ async function runCycle(reason) {
       store,
       watchGroups: WATCH_GROUPS,
       classify: (batch) => classifyBatch(batch, { apiKey: GEMINI_API_KEY, model: GEMINI_MODEL }),
-      sendSlack: (msg, info) => postSlackAlert(msg, info, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID }),
+      sendSlack: (msg, info, opts) => postSlackAlert(msg, info, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID, ...opts }),
     });
     if (stats.classified || stats.notified || stats.errors) {
       console.log(`[${new Date().toISOString()}] cycle(${reason}):`, JSON.stringify(stats));
@@ -111,9 +111,11 @@ async function connectWhatsApp() {
       const text = extractText(msg.message);
       if (!text) continue;
       const id = msg.key.id;
-      const sender = msg.pushName || msg.key.participant || "Unknown";
+      const pnJid = msg.key.participantAlt || msg.key.participant || "";
+      const senderPhone = pnJid.endsWith("@s.whatsapp.net") ? pnJid.split("@")[0].replace(/\D/g, "") : null;
+      const sender = msg.pushName || (senderPhone ? `+${senderPhone}` : "Unknown");
       const ts = Number(msg.messageTimestamp || Math.floor(Date.now() / 1000));
-      if (store.enqueueMessage({ id, groupJid: jid, groupName: WATCH_GROUPS[jid], sender, ts, text })) {
+      if (store.enqueueMessage({ id, groupJid: jid, groupName: WATCH_GROUPS[jid], sender, senderPhone, ts, text })) {
         added += 1;
       }
     }
