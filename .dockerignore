@@ -1,0 +1,12 @@
+# flyctl launch added from .gitignore
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/data
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/.DS_Store
+fly.toml
+.git

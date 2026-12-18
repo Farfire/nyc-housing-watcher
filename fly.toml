@@ -1,19 +1,23 @@
-app = "nyc-housing-watcher"
-primary_region = "ewr"
+# fly.toml app configuration file generated for nyc-housing-watcher on 2026-12-18T22:11:24+01:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'nyc-housing-watcher'
+primary_region = 'lhr'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  DATA_DIR = "/data"
-  POLL_INTERVAL_MS = "300000"
-  GEMINI_MODEL = "gemini-3.5-flash-lite"
+  DATA_DIR = '/data'
+  GEMINI_MODEL = 'gemini-3.5-flash-lite'
+  POLL_INTERVAL_MS = '300000'
 
-[mounts]
-  source = "wa_data"
-  destination = "/data"
+[[mounts]]
+  source = 'wa_data'
+  destination = '/data'
 
 [[vm]]
-  memory = "512mb"
-  cpu_kind = "shared"
+  memory = '512mb'
   cpus = 1

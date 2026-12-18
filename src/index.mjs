@@ -121,6 +121,11 @@ async function connectWhatsApp() {
   });
 }
 
+// Prevent transient Baileys retry/decrypt rejections from crashing the process.
+process.on("unhandledRejection", (err) => {
+  console.warn(`[${new Date().toISOString()}] unhandledRejection:`, err?.message || err);
+});
+
 // Run immediately on startup to catch up after any outage, then every 5 minutes.
 runCycle("startup");
 setInterval(() => runCycle("interval"), POLL_INTERVAL_MS);
