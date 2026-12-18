@@ -5,7 +5,7 @@ import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { classifyBatch } from "./classifier.mjs";
 import { processPending } from "./processor.mjs";
-import { postSlackAlert } from "./slack.mjs";
+import { postRawSlackText, postSlackAlert } from "./slack.mjs";
 import { openStore } from "./store.mjs";
 
 // Load local .env if present (production uses Fly secrets directly)
@@ -60,6 +60,7 @@ async function runCycle(reason) {
       watchGroups: WATCH_GROUPS,
       classify: (batch) => classifyBatch(batch, { apiKey: GEMINI_API_KEY, model: GEMINI_MODEL }),
       sendSlack: (msg, info, opts) => postSlackAlert(msg, info, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID, ...opts }),
+      sendRawSlack: (text) => postRawSlackText(text, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID }),
     });
     if (stats.classified || stats.notified || stats.errors) {
       console.log(`[${new Date().toISOString()}] cycle(${reason}):`, JSON.stringify(stats));

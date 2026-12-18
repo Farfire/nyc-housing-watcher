@@ -29,7 +29,7 @@ test("uses zero LLM calls when there are no pending messages", async () => {
 
   assert.equal(llmCalls, 0);
   assert.equal(slackCalls, 0);
-  assert.deepEqual(stats, { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0 });
+  assert.deepEqual(stats, { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0, capped: false });
   store.close();
 });
 
@@ -248,5 +248,54 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   assert.equal(sent.length, 2);
   assert.match(sent[1], /^🔁 \*Repost\* · 🏠/);
   assert.match(sent[1], /\*Group:\* Group A$/);
+  store.close();
+});
+
+test("enforces daily LLM call cap and stops retrying poison messages after maxAttempts", async () => {
+  const store = openStore(":memory:");
+  store.enqueueMessage({ id: "p1", groupJid: "111@g.us", groupName: "Group A", sender: "A", ts: 1, text: "Full 1BR May 2027" });
+  store.enqueueMessage({ id: "p2", groupJid: "111@g.us", groupName: "Group A", sender: "B", ts: 2, text: "Full 2BR June 2027" });
+
+  let llmCalls = 0;
+  const warnings = [];
+  const s1 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    maxLlmCallsPerDay: 0,
+    classify: async () => {
+      llmCalls += 1;
+      return [];
+    },
+    sendSlack: async () => "ts",
+    sendRawSlack: async (t) => warnings.push(t),
+  });
+  assert.equal(llmCalls, 0);
+  assert.equal(s1.capped, true);
+  assert.equal(warnings.length, 1);
+
+  // Second run same day does not spam the cap warning
+  await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    maxLlmCallsPerDay: 0,
+    classify: async () => [],
+    sendSlack: async () => "ts",
+    sendRawSlack: async (t) => warnings.push(t),
+  });
+  assert.equal(warnings.length, 1);
+
+  // Poison message stops retrying after maxAttempts=2
+  for (let i = 0; i < 2; i++) {
+    await processPending({
+      store,
+      watchGroups: WATCH_GROUPS,
+      maxAttempts: 2,
+      classify: async () => {
+        throw new Error("bad");
+      },
+      sendSlack: async () => "ts",
+    });
+  }
+  assert.equal(store.getUnclassified(50, 2).length, 0);
   store.close();
 });

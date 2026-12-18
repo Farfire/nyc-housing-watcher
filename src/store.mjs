@@ -28,6 +28,13 @@ export function openStore(dbPath) {
       last_msg_ts INTEGER NOT NULL DEFAULT 0,
       last_checked_at INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE TABLE IF NOT EXISTS daily_usage (
+      day TEXT PRIMARY KEY,
+      llm_calls INTEGER NOT NULL DEFAULT 0,
+      slack_alerts INTEGER NOT NULL DEFAULT 0,
+      cap_notified INTEGER NOT NULL DEFAULT 0
+    );
   `);
 
   // Safe migration for existing SQLite volumes created before sender_phone existed.
@@ -56,14 +63,14 @@ export function openStore(dbPath) {
   const selectUnclassified = db.prepare(`
     SELECT id, group_jid, group_name, sender, sender_phone, ts, text
     FROM messages
-    WHERE status IN ('pending', 'classify_failed')
+    WHERE status IN ('pending', 'classify_failed') AND attempts < ?
     ORDER BY ts ASC
     LIMIT ?
   `);
   const selectUnsentMatches = db.prepare(`
     SELECT id, group_jid, group_name, sender, sender_phone, ts, text, match_json
     FROM messages
-    WHERE is_match = 1 AND (slack_ts IS NULL OR status = 'slack_failed')
+    WHERE is_match = 1 AND (slack_ts IS NULL OR status = 'slack_failed') AND attempts < ?
     ORDER BY ts ASC
     LIMIT ?
   `);
@@ -73,6 +80,19 @@ export function openStore(dbPath) {
     WHERE status = 'notified'
     ORDER BY updated_at DESC
     LIMIT ?
+  `);
+  const getDaily = db.prepare(`SELECT llm_calls, slack_alerts, cap_notified FROM daily_usage WHERE day = ?`);
+  const incLlm = db.prepare(`
+    INSERT INTO daily_usage (day, llm_calls) VALUES (?, 1)
+    ON CONFLICT(day) DO UPDATE SET llm_calls = llm_calls + 1
+  `);
+  const incSlack = db.prepare(`
+    INSERT INTO daily_usage (day, slack_alerts) VALUES (?, 1)
+    ON CONFLICT(day) DO UPDATE SET slack_alerts = slack_alerts + 1
+  `);
+  const setCapNotified = db.prepare(`
+    INSERT INTO daily_usage (day, cap_notified) VALUES (?, 1)
+    ON CONFLICT(day) DO UPDATE SET cap_notified = 1
   `);
   const updateSkipped = db.prepare(`
     UPDATE messages SET status = 'skipped', is_match = 0, last_error = NULL, updated_at = ?
@@ -99,14 +119,26 @@ export function openStore(dbPath) {
       upsertWmOnMsg.run(groupJid, groupName, ts);
       return info.changes > 0;
     },
-    getUnclassified(limit = 50) {
-      return selectUnclassified.all(limit);
+    getUnclassified(limit = 50, maxAttempts = 5) {
+      return selectUnclassified.all(maxAttempts, limit);
     },
-    getUnsentMatches(limit = 50) {
-      return selectUnsentMatches.all(limit);
+    getUnsentMatches(limit = 50, maxAttempts = 5) {
+      return selectUnsentMatches.all(maxAttempts, limit);
     },
     getRecentNotified(limit = 200) {
       return selectRecentNotified.all(limit);
+    },
+    getDailyUsage(day = new Date().toISOString().slice(0, 10)) {
+      return getDaily.get(day) || { llm_calls: 0, slack_alerts: 0, cap_notified: 0 };
+    },
+    recordLlmCall(day = new Date().toISOString().slice(0, 10)) {
+      incLlm.run(day);
+    },
+    recordSlackAlert(day = new Date().toISOString().slice(0, 10)) {
+      incSlack.run(day);
+    },
+    markCapNotified(day = new Date().toISOString().slice(0, 10)) {
+      setCapNotified.run(day);
     },
     markSkipped(id) {
       updateSkipped.run(Date.now(), id);

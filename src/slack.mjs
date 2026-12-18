@@ -24,25 +24,21 @@ export function formatSlackAlert(msg, info, { groups = [msg.group_name], isRepos
   return lines.join("\n");
 }
 
-export async function postSlackAlert(msg, info, { token, channelId, groups, isRepost = false, fetchImpl = fetch }) {
+export async function postRawSlackText(text, { token, channelId, fetchImpl = fetch }) {
   const res = await fetchImpl("https://slack.com/api/chat.postMessage", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json; charset=utf-8",
     },
-    body: JSON.stringify({
-      channel: channelId,
-      text: formatSlackAlert(msg, info, { groups, isRepost }),
-      unfurl_links: false,
-      unfurl_media: false,
-    }),
+    body: JSON.stringify({ channel: channelId, text, unfurl_links: false, unfurl_media: false }),
   });
-
   if (!res.ok) throw new Error(`Slack HTTP ${res.status}`);
   const data = await res.json();
-  if (!data.ok || !data.ts) {
-    throw new Error(`Slack API error: ${data.error || "missing ts"}`);
-  }
+  if (!data.ok || !data.ts) throw new Error(`Slack API error: ${data.error || "missing ts"}`);
   return data.ts;
+}
+
+export async function postSlackAlert(msg, info, { token, channelId, groups, isRepost = false, fetchImpl = fetch }) {
+  return postRawSlackText(formatSlackAlert(msg, info, { groups, isRepost }), { token, channelId, fetchImpl });
 }

@@ -21,16 +21,43 @@ export function isSimilarText(a, b, threshold = 0.75) {
   return inter / (sa.size + sb.size - inter) >= threshold;
 }
 
-export async function processPending({ store, watchGroups, classify, sendSlack }) {
-  const stats = { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0 };
+export async function processPending({
+  store,
+  watchGroups,
+  classify,
+  sendSlack,
+  sendRawSlack,
+  maxLlmCallsPerDay = 60,
+  maxSlackAlertsPerDay = 40,
+  maxAttempts = 5,
+}) {
+  const stats = { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0, capped: false };
+  const today = new Date().toISOString().slice(0, 10);
+
+  async function tripCap(reason) {
+    stats.capped = true;
+    const u = store.getDailyUsage(today);
+    if (!u.cap_notified && sendRawSlack) {
+      try {
+        await sendRawSlack(`⚠️ *NYC Housing Watcher safety cap reached* (${reason}). Paused until tomorrow UTC.`);
+        store.markCapNotified(today);
+      } catch {}
+    }
+  }
 
   // 1) Classify any pending or previously failed messages in batches (0 LLM tokens when empty)
   while (true) {
-    const batch = store.getUnclassified(BATCH_SIZE);
+    const batch = store.getUnclassified(BATCH_SIZE, maxAttempts);
     if (!batch.length) break;
+
+    if (store.getDailyUsage(today).llm_calls >= maxLlmCallsPerDay) {
+      await tripCap(`${maxLlmCallsPerDay} Gemini calls today`);
+      break;
+    }
 
     let results;
     try {
+      store.recordLlmCall(today);
       results = await classify(batch);
     } catch (err) {
       for (const msg of batch) store.markFailed(msg.id, "classify_failed", err);
@@ -57,7 +84,7 @@ export async function processPending({ store, watchGroups, classify, sendSlack }
   }
 
   // 2) Merge cross-posts within the current unsent batch, and flag later reposts with 🔁
-  const unsent = store.getUnsentMatches(50);
+  const unsent = store.getUnsentMatches(50, maxAttempts);
   if (unsent.length) {
     const priorNotified = store.getRecentNotified(200);
     const clusters = [];
@@ -71,12 +98,17 @@ export async function processPending({ store, watchGroups, classify, sendSlack }
     }
 
     for (const cluster of clusters) {
+      if (store.getDailyUsage(today).slack_alerts >= maxSlackAlertsPerDay) {
+        await tripCap(`${maxSlackAlertsPerDay} Slack alerts today`);
+        break;
+      }
       const lead = cluster.lead;
       const info = JSON.parse(lead.match_json || "{}");
       const groups = [...new Set(cluster.msgs.map((m) => m.group_name))];
       const isRepost = priorNotified.some((p) => isSimilarText(p.text, lead.text));
       try {
         const slackTs = await sendSlack(lead, info, { groups, isRepost });
+        store.recordSlackAlert(today);
         for (const m of cluster.msgs) store.markNotified(m.id, slackTs);
         stats.notified += 1;
       } catch (err) {
