@@ -1,0 +1,117 @@
+import { DatabaseSync } from "node:sqlite";
+
+export function openStore(dbPath) {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      group_jid TEXT NOT NULL,
+      group_name TEXT NOT NULL,
+      sender TEXT NOT NULL,
+      ts INTEGER NOT NULL,
+      text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      is_match INTEGER DEFAULT 0,
+      match_json TEXT,
+      slack_ts TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status, ts);
+
+    CREATE TABLE IF NOT EXISTS watermarks (
+      group_jid TEXT PRIMARY KEY,
+      group_name TEXT NOT NULL,
+      last_msg_ts INTEGER NOT NULL DEFAULT 0,
+      last_checked_at INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+
+  const insertMsg = db.prepare(`
+    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, ts, text, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+  `);
+  const upsertWmOnMsg = db.prepare(`
+    INSERT INTO watermarks (group_jid, group_name, last_msg_ts, last_checked_at)
+    VALUES (?, ?, ?, 0)
+    ON CONFLICT(group_jid) DO UPDATE SET
+      group_name = excluded.group_name,
+      last_msg_ts = MAX(watermarks.last_msg_ts, excluded.last_msg_ts)
+  `);
+  const touchWm = db.prepare(`
+    INSERT INTO watermarks (group_jid, group_name, last_msg_ts, last_checked_at)
+    VALUES (?, ?, 0, ?)
+    ON CONFLICT(group_jid) DO UPDATE SET
+      group_name = excluded.group_name,
+      last_checked_at = excluded.last_checked_at
+  `);
+  const selectUnclassified = db.prepare(`
+    SELECT id, group_jid, group_name, sender, ts, text
+    FROM messages
+    WHERE status IN ('pending', 'classify_failed')
+    ORDER BY ts ASC
+    LIMIT ?
+  `);
+  const selectUnsentMatches = db.prepare(`
+    SELECT id, group_jid, group_name, sender, ts, text, match_json
+    FROM messages
+    WHERE is_match = 1 AND (slack_ts IS NULL OR status = 'slack_failed')
+    ORDER BY ts ASC
+    LIMIT ?
+  `);
+  const updateSkipped = db.prepare(`
+    UPDATE messages SET status = 'skipped', is_match = 0, last_error = NULL, updated_at = ?
+    WHERE id = ?
+  `);
+  const updateMatchedPendingSlack = db.prepare(`
+    UPDATE messages SET status = 'slack_failed', is_match = 1, match_json = ?, updated_at = ?
+    WHERE id = ?
+  `);
+  const updateNotified = db.prepare(`
+    UPDATE messages SET status = 'notified', is_match = 1, slack_ts = ?, last_error = NULL, updated_at = ?
+    WHERE id = ?
+  `);
+  const updateError = db.prepare(`
+    UPDATE messages SET status = ?, attempts = attempts + 1, last_error = ?, updated_at = ?
+    WHERE id = ?
+  `);
+
+  return {
+    db,
+    enqueueMessage({ id, groupJid, groupName, sender, ts, text }) {
+      const now = Date.now();
+      const info = insertMsg.run(id, groupJid, groupName, sender, ts, text, now);
+      upsertWmOnMsg.run(groupJid, groupName, ts);
+      return info.changes > 0;
+    },
+    getUnclassified(limit = 50) {
+      return selectUnclassified.all(limit);
+    },
+    getUnsentMatches(limit = 50) {
+      return selectUnsentMatches.all(limit);
+    },
+    markSkipped(id) {
+      updateSkipped.run(Date.now(), id);
+    },
+    markMatched(id, matchObj) {
+      updateMatchedPendingSlack.run(JSON.stringify(matchObj), Date.now(), id);
+    },
+    markNotified(id, slackTs) {
+      updateNotified.run(slackTs, Date.now(), id);
+    },
+    markFailed(id, status, err) {
+      updateError.run(status, String(err).slice(0, 500), Date.now(), id);
+    },
+    touchWatermarks(watchGroups) {
+      const now = Date.now();
+      for (const [jid, name] of Object.entries(watchGroups)) {
+        touchWm.run(jid, name, now);
+      }
+    },
+    close() {
+      db.close();
+    },
+  };
+}

@@ -1,0 +1,19 @@
+app = "nyc-housing-watcher"
+primary_region = "ewr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  DATA_DIR = "/data"
+  POLL_INTERVAL_MS = "300000"
+  GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+[mounts]
+  source = "wa_data"
+  destination = "/data"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

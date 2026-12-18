@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { processPending } from "../src/processor.mjs";
+import { formatSlackAlert } from "../src/slack.mjs";
+import { openStore } from "../src/store.mjs";
+
+const WATCH_GROUPS = {
+  "111@g.us": "Group A",
+  "222@g.us": "Group B",
+};
+
+test("uses zero LLM calls when there are no pending messages", async () => {
+  const store = openStore(":memory:");
+  let llmCalls = 0;
+  let slackCalls = 0;
+
+  const stats = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify: async () => {
+      llmCalls += 1;
+      return [];
+    },
+    sendSlack: async () => {
+      slackCalls += 1;
+      return "ts";
+    },
+  });
+
+  assert.equal(llmCalls, 0);
+  assert.equal(slackCalls, 0);
+  assert.deepEqual(stats, { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0 });
+  store.close();
+});
+
+test("classifies, notifies matching apartment (even without rent), skips non-matches, and deduplicates", async () => {
+  const store = openStore(":memory:");
+  assert.equal(
+    store.enqueueMessage({
+      id: "m1",
+      groupJid: "111@g.us",
+      groupName: "Group A",
+      sender: "Alice",
+      ts: 100,
+      text: "Lease takeover 1BR full apartment in Williamsburg starting May 2027 for 6 months! DM for price.",
+    }),
+    true
+  );
+  // Duplicate ID must be ignored
+  assert.equal(
+    store.enqueueMessage({
+      id: "m1",
+      groupJid: "111@g.us",
+      groupName: "Group A",
+      sender: "Alice",
+      ts: 100,
+      text: "duplicate",
+    }),
+    false
+  );
+  store.enqueueMessage({
+    id: "m2",
+    groupJid: "222@g.us",
+    groupName: "Group B",
+    sender: "Bob",
+    ts: 101,
+    text: "Subletting my room with 2 roommates for 10 days while on vacation!",
+  });
+
+  const sent = [];
+  const stats = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify: async (batch) =>
+      batch.map((m) =>
+        m.id === "m1"
+          ? { id: "m1", match: true, rent: "Not mentioned", dates: "May 2027 (6 months)", neighborhood: "Williamsburg", summary: "Full 1BR lease takeover." }
+          : { id: "m2", match: false, rent: "Not mentioned", dates: "10 days", neighborhood: "NYC", summary: "Short room sublet." }
+      ),
+    sendSlack: async (msg, info) => {
+      sent.push({ id: msg.id, text: formatSlackAlert(msg, info) });
+      return "1700000000.000100";
+    },
+  });
+
+  assert.equal(stats.classified, 2);
+  assert.equal(stats.matched, 1);
+  assert.equal(stats.notified, 1);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /Group A/);
+  assert.match(sent[0].text, /Not mentioned/);
+  assert.equal(store.getUnclassified().length, 0);
+  assert.equal(store.getUnsentMatches().length, 0);
+  store.close();
+});
+
+test("retries failed Slack delivery on next cycle without re-calling Gemini", async () => {
+  const store = openStore(":memory:");
+  store.enqueueMessage({
+    id: "m1",
+    groupJid: "111@g.us",
+    groupName: "Group A",
+    sender: "Clara",
+    ts: 200,
+    text: "Full 1BR in Brooklyn $3200/mo from April 2027, 6-month lease transfer.",
+  });
+
+  let llmCalls = 0;
+  const classify = async (batch) => {
+    llmCalls += 1;
+    return batch.map((m) => ({
+      id: m.id,
+      match: true,
+      rent: "$3,200/mo",
+      dates: "April 2027, 6 months",
+      neighborhood: "Brooklyn",
+      summary: "Full 1BR lease transfer.",
+    }));
+  };
+
+  // Cycle 1: Slack fails
+  const s1 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify,
+    sendSlack: async () => {
+      throw new Error("Slack 503");
+    },
+  });
+  assert.equal(llmCalls, 1);
+  assert.equal(s1.notified, 0);
+  assert.equal(s1.errors, 1);
+  assert.equal(store.getUnsentMatches().length, 1);
+
+  // Cycle 2: Slack recovers; Gemini must NOT be called again
+  const s2 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify,
+    sendSlack: async () => "1700000000.000200",
+  });
+  assert.equal(llmCalls, 1);
+  assert.equal(s2.notified, 1);
+  assert.equal(s2.errors, 0);
+  assert.equal(store.getUnsentMatches().length, 0);
+  store.close();
+});
+
+test("catches up automatically after a Gemini outage", async () => {
+  const store = openStore(":memory:");
+  store.enqueueMessage({
+    id: "m1",
+    groupJid: "111@g.us",
+    groupName: "Group A",
+    sender: "Dan",
+    ts: 300,
+    text: "Full 1BR in Midtown East, May-Nov 2027, $3500/mo.",
+  });
+
+  // Cycle 1: Gemini down
+  const s1 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify: async () => {
+      throw new Error("Gemini 503");
+    },
+    sendSlack: async () => "ts",
+  });
+  assert.equal(s1.errors, 1);
+  assert.equal(store.getUnclassified().length, 1);
+
+  // Cycle 2: Gemini back up
+  const s2 = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify: async (batch) =>
+      batch.map((m) => ({
+        id: m.id,
+        match: true,
+        rent: "$3,500/mo",
+        dates: "May-Nov 2027",
+        neighborhood: "Midtown East",
+        summary: "Full 1BR for 6 months.",
+      })),
+    sendSlack: async () => "1700000000.000300",
+  });
+  assert.equal(s2.classified, 1);
+  assert.equal(s2.notified, 1);
+  assert.equal(store.getUnclassified().length, 0);
+  store.close();
+});
