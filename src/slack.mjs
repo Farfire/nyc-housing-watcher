@@ -1,13 +1,12 @@
 export function formatSlackAlert(msg, info) {
-  const snippet = msg.text.replace(/\s+/g, " ").trim().slice(0, 350);
+  const rent = info.rent && info.rent !== "Not mentioned" ? info.rent : "Rent N/A";
+  const size = info.size || "Size N/A";
+  const area = info.neighborhood || "NYC";
+  const dates = info.dates || "Dates N/A";
   return [
-    `*NYC Apartment Lead* (${msg.group_name})`,
-    `• *Posted by:* ${msg.sender}`,
-    `• *Rent:* ${info.rent || "Not mentioned"}`,
-    `• *Dates / Duration:* ${info.dates || "Not mentioned"}`,
-    `• *Area:* ${info.neighborhood || "Not mentioned"}`,
-    `• *Summary:* ${info.summary}`,
-    `> ${snippet}${msg.text.length > 350 ? "…" : ""}`,
+    `🏠 *${rent} · ${size} · ${area}*`,
+    `*Dates:* ${dates} | *Group:* ${msg.group_name} (${msg.sender})`,
+    info.summary,
   ].join("\n");
 }
 

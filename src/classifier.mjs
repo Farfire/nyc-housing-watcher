@@ -7,9 +7,11 @@ MATCH (match=true) ONLY IF the message is OFFERING an apartment that fits ALL of
 4. Must be an OFFER (someone offering/transferring an apartment). REJECT people looking/searching for housing, general chatter, or spam.
 
 Important:
-- If rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "Not mentioned".
-- If dates or room setup are ambiguous but plausible for a full 6-month spring 2027 apartment, prefer match=true so the user doesn't miss a lead, and note the uncertainty in summary.
-- Keep summary to 1-2 short factual sentences.`;
+- If rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
+- Format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A" if unspecified.
+- Format dates compactly like "May-Nov 2027 (6m)" or "Apr 2027 (6-7m)".
+- If dates or room setup are ambiguous but plausible for a full 6-month spring 2027 apartment, prefer match=true so the user doesn't miss a lead.
+- Keep summary to ONE ultra-short factual sentence (max 15 words).`;
 
 const RESPONSE_SCHEMA = {
   type: "ARRAY",
@@ -19,15 +21,19 @@ const RESPONSE_SCHEMA = {
       id: { type: "STRING" },
       match: { type: "BOOLEAN" },
       rent: { type: "STRING" },
+      size: { type: "STRING" },
       dates: { type: "STRING" },
       neighborhood: { type: "STRING" },
       summary: { type: "STRING" },
     },
-    required: ["id", "match", "rent", "dates", "neighborhood", "summary"],
+    required: ["id", "match", "rent", "size", "dates", "neighborhood", "summary"],
   },
 };
 
-export async function classifyBatch(messages, { apiKey, model = "gemini-3.5-flash-lite", fallbackModel = "gemini-3.7-flash", fetchImpl = fetch }) {
+export async function classifyBatch(
+  messages,
+  { apiKey, model = "gemini-3.5-flash-lite", fallbackModels = ["gemini-3.1-flash-lite", "gemini-3.5-flash"], fetchImpl = fetch }
+) {
   if (!messages.length) return [];
   const payload = messages.map((m) => ({
     id: m.id,
@@ -45,7 +51,7 @@ export async function classifyBatch(messages, { apiKey, model = "gemini-3.5-flas
     },
   });
 
-  const models = [...new Set([model, fallbackModel].filter(Boolean))];
+  const models = [...new Set([model, ...fallbackModels].filter(Boolean))];
   let lastErr;
   for (const m of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;

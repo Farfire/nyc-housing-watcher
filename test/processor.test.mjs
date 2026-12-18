@@ -74,8 +74,8 @@ test("classifies, notifies matching apartment (even without rent), skips non-mat
     classify: async (batch) =>
       batch.map((m) =>
         m.id === "m1"
-          ? { id: "m1", match: true, rent: "Not mentioned", dates: "May 2027 (6 months)", neighborhood: "Williamsburg", summary: "Full 1BR lease takeover." }
-          : { id: "m2", match: false, rent: "Not mentioned", dates: "10 days", neighborhood: "NYC", summary: "Short room sublet." }
+          ? { id: "m1", match: true, rent: "N/A", size: "1B/1BA", dates: "May 2027 (6m)", neighborhood: "Williamsburg", summary: "Full 1BR lease takeover." }
+          : { id: "m2", match: false, rent: "N/A", size: "1 room", dates: "10 days", neighborhood: "NYC", summary: "Short room sublet." }
       ),
     sendSlack: async (msg, info) => {
       sent.push({ id: msg.id, text: formatSlackAlert(msg, info) });
@@ -88,7 +88,7 @@ test("classifies, notifies matching apartment (even without rent), skips non-mat
   assert.equal(stats.notified, 1);
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /Group A/);
-  assert.match(sent[0].text, /Not mentioned/);
+  assert.match(sent[0].text, /1B\/1BA/);
   assert.equal(store.getUnclassified().length, 0);
   assert.equal(store.getUnsentMatches().length, 0);
   store.close();
