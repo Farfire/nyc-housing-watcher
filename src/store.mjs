@@ -10,6 +10,7 @@ export function openStore(dbPath) {
       group_name TEXT NOT NULL,
       sender TEXT NOT NULL,
       sender_phone TEXT,
+      msg_key_json TEXT,
       ts INTEGER NOT NULL,
       text TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending',
@@ -37,14 +38,16 @@ export function openStore(dbPath) {
     );
   `);
 
-  // Safe migration for existing SQLite volumes created before sender_phone existed.
-  try {
-    db.exec("ALTER TABLE messages ADD COLUMN sender_phone TEXT");
-  } catch {}
+  // Safe migrations for existing SQLite volumes.
+  for (const col of ["sender_phone TEXT", "msg_key_json TEXT"]) {
+    try {
+      db.exec(`ALTER TABLE messages ADD COLUMN ${col}`);
+    } catch {}
+  }
 
   const insertMsg = db.prepare(`
-    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, ts, text, status, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
   `);
   const upsertWmOnMsg = db.prepare(`
     INSERT INTO watermarks (group_jid, group_name, last_msg_ts, last_checked_at)
@@ -61,14 +64,14 @@ export function openStore(dbPath) {
       last_checked_at = excluded.last_checked_at
   `);
   const selectUnclassified = db.prepare(`
-    SELECT id, group_jid, group_name, sender, sender_phone, ts, text
+    SELECT id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text
     FROM messages
     WHERE status IN ('pending', 'classify_failed') AND attempts < ?
     ORDER BY ts ASC
     LIMIT ?
   `);
   const selectUnsentMatches = db.prepare(`
-    SELECT id, group_jid, group_name, sender, sender_phone, ts, text, match_json
+    SELECT id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, match_json
     FROM messages
     WHERE is_match = 1 AND (slack_ts IS NULL OR status = 'slack_failed') AND attempts < ?
     ORDER BY ts ASC
@@ -113,9 +116,10 @@ export function openStore(dbPath) {
 
   return {
     db,
-    enqueueMessage({ id, groupJid, groupName, sender, senderPhone = null, ts, text }) {
+    enqueueMessage({ id, groupJid, groupName, sender, senderPhone = null, msgKey = null, ts, text }) {
       const now = Date.now();
-      const info = insertMsg.run(id, groupJid, groupName, sender, senderPhone, ts, text, now);
+      const keyJson = msgKey ? JSON.stringify(msgKey) : null;
+      const info = insertMsg.run(id, groupJid, groupName, sender, senderPhone, keyJson, ts, text, now);
       upsertWmOnMsg.run(groupJid, groupName, ts);
       return info.changes > 0;
     },

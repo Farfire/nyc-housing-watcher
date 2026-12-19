@@ -1,16 +1,21 @@
-const SYSTEM_PROMPT = `You filter WhatsApp housing group messages for a couple looking for a full NYC apartment.
+const SYSTEM_PROMPT = `You filter WhatsApp NYC group messages for a couple moving to NYC in spring 2027.
 
-MATCH (match=true) ONLY IF the message is OFFERING an apartment that fits ALL of:
+Return category="housing" (match=true) ONLY IF the message is OFFERING an apartment that fits ALL of:
 1. Full private apartment (studio, 1BR, or 2BR suitable for a couple). REJECT single rooms in shared apartments or roommate searches.
 2. Long-term stay: 6 to 7+ months, lease takeover, or open-ended/long sublet starting around April, May, or June 2027 (or flexible spring 2027). REJECT short vacation sublets (days or a few weeks) and dates clearly incompatible (e.g., Jan-Feb only).
 3. Location: New York City area (Manhattan, Brooklyn, Queens/LIC/Astoria, Jersey City, Hoboken).
-4. Must be an OFFER (someone offering/transferring an apartment). REJECT people looking/searching for housing, general chatter, or spam.
+4. Must be an OFFER (someone offering/transferring an apartment), not someone searching.
+
+Return category="deal" (match=true) IF the message is an interesting non-housing OFFER:
+- Someone selling furniture, electronics, bikes, or useful items in NYC, OR reselling concert/show/sports/event tickets, OR sharing a genuinely useful deal/perk/opportunity.
+- REJECT people asking to buy/find something, casual chatter, questions, or spam.
+
+Otherwise return category="skip" (match=false).
 
 Important:
-- If rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
-- Format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A" if unspecified.
-- For dates, copy ONLY the exact availability/start date or range stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
-- If dates or room setup are ambiguous but plausible for a full 6-month spring 2027 apartment, prefer match=true so the user doesn't miss a lead.
+- If price/rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
+- For housing, format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A". For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike").
+- For dates, copy ONLY the exact availability/event date stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
 - Keep summary to ONE ultra-short factual sentence (max 15 words).`;
 
 const RESPONSE_SCHEMA = {
@@ -20,13 +25,14 @@ const RESPONSE_SCHEMA = {
     properties: {
       id: { type: "STRING" },
       match: { type: "BOOLEAN" },
+      category: { type: "STRING", enum: ["housing", "deal", "skip"] },
       rent: { type: "STRING" },
       size: { type: "STRING" },
       dates: { type: "STRING" },
       neighborhood: { type: "STRING" },
       summary: { type: "STRING" },
     },
-    required: ["id", "match", "rent", "size", "dates", "neighborhood", "summary"],
+    required: ["id", "match", "category", "rent", "size", "dates", "neighborhood", "summary"],
   },
 };
 

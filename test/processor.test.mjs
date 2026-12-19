@@ -29,7 +29,7 @@ test("uses zero LLM calls when there are no pending messages", async () => {
 
   assert.equal(llmCalls, 0);
   assert.equal(slackCalls, 0);
-  assert.deepEqual(stats, { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0, capped: false });
+  assert.deepEqual(stats, { classified: 0, matched: 0, notified: 0, markedRead: 0, errors: 0, capped: false });
   store.close();
 });
 
@@ -297,5 +297,56 @@ test("enforces daily LLM call cap and stops retrying poison messages after maxAt
     });
   }
   assert.equal(store.getUnclassified(50, 2).length, 0);
+  store.close();
+});
+
+test("marks only skipped messages as read, notifies deals with 🏷️, and logs every decision", async () => {
+  const store = openStore(":memory:");
+  store.enqueueMessage({
+    id: "d1",
+    groupJid: "111@g.us",
+    groupName: "Group A",
+    sender: "Lea",
+    msgKey: { remoteJid: "111@g.us", id: "d1" },
+    ts: 500,
+    text: "Selling 2 Knicks tickets for Friday night, $90 each!",
+  });
+  store.enqueueMessage({
+    id: "s1",
+    groupJid: "222@g.us",
+    groupName: "Group B",
+    sender: "Tom",
+    msgKey: { remoteJid: "222@g.us", id: "s1" },
+    ts: 501,
+    text: "Anyone know a good dentist in Brooklyn?",
+  });
+
+  const marked = [];
+  const sent = [];
+  const decisions = [];
+
+  const stats = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify: async () => [
+      { id: "d1", match: true, category: "deal", rent: "$90", size: "Tickets", dates: "Friday night", neighborhood: "NYC", summary: "Selling 2 Knicks tickets for $90 each." },
+      { id: "s1", match: false, category: "skip", rent: "N/A", size: "N/A", dates: "N/A", neighborhood: "Brooklyn", summary: "Asking for dentist recommendation." },
+    ],
+    sendSlack: async (msg, info, opts) => {
+      sent.push(formatSlackAlert(msg, info, opts));
+      return "1700000000.000900";
+    },
+    markRead: async (key) => marked.push(key.id),
+    onDecision: (d) => decisions.push(d),
+  });
+
+  assert.equal(stats.notified, 1);
+  assert.equal(stats.markedRead, 1);
+  assert.deepEqual(marked, ["s1"]);
+  assert.match(sent[0], /^🏷️ \*\$90 · Tickets · NYC\*/);
+  assert.equal(decisions.length, 2);
+  assert.equal(decisions.find((d) => d.id === "s1").marked_read, true);
+  assert.equal(decisions.find((d) => d.decision === "notified").slack_ts, "1700000000.000900");
+  assert.equal(decisions.find((d) => d.decision === "notified").marked_read, false);
   store.close();
 });

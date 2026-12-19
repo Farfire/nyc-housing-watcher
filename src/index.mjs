@@ -23,7 +23,9 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
 const SLACK_CHANNEL_ID = process.env.SLACK_CHANNEL_ID;
 const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 300_000);
+const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 45_000);
 const DATA_DIR = process.env.DATA_DIR || "./data";
+const DECISIONS_LOG = path.join(DATA_DIR, "decisions.jsonl");
 const WATCH_GROUPS = JSON.parse(process.env.WATCH_GROUPS_JSON || "{}");
 
 for (const [k, v] of Object.entries({ GEMINI_API_KEY, SLACK_BOT_TOKEN, SLACK_CHANNEL_ID })) {
@@ -50,7 +52,26 @@ export function extractText(message) {
   ).trim();
 }
 
+let activeSock = null;
+let debounceTimer = null;
 let running = false;
+
+function appendDecisionLog(entry) {
+  const line = JSON.stringify(entry);
+  console.log(`[decision] ${line}`);
+  try {
+    fs.appendFileSync(DECISIONS_LOG, line + "\n");
+  } catch {}
+}
+
+function scheduleDebouncedCycle() {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    runCycle("event");
+  }, DEBOUNCE_MS);
+}
+
 async function runCycle(reason) {
   if (running) return;
   running = true;
@@ -61,6 +82,10 @@ async function runCycle(reason) {
       classify: (batch) => classifyBatch(batch, { apiKey: GEMINI_API_KEY, model: GEMINI_MODEL }),
       sendSlack: (msg, info, opts) => postSlackAlert(msg, info, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID, ...opts }),
       sendRawSlack: (text) => postRawSlackText(text, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID }),
+      markRead: async (msgKey) => {
+        if (activeSock) await activeSock.readMessages([msgKey]);
+      },
+      onDecision: appendDecisionLog,
     });
     if (stats.classified || stats.notified || stats.errors) {
       console.log(`[${new Date().toISOString()}] cycle(${reason}):`, JSON.stringify(stats));
@@ -91,9 +116,11 @@ async function connectWhatsApp() {
       qrcode.generate(qr, { small: true });
     }
     if (connection === "open") {
+      activeSock = sock;
       console.log(`[${new Date().toISOString()}] WhatsApp connected (watching ${Object.keys(WATCH_GROUPS).length} groups).`);
       runCycle("connected");
     } else if (connection === "close") {
+      activeSock = null;
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
         console.error("WhatsApp logged out. Clear /data/auth and re-scan QR.");
@@ -116,11 +143,14 @@ async function connectWhatsApp() {
       const senderPhone = pnJid.endsWith("@s.whatsapp.net") ? pnJid.split("@")[0].replace(/\D/g, "") : null;
       const sender = msg.pushName || (senderPhone ? `+${senderPhone}` : "Unknown");
       const ts = Number(msg.messageTimestamp || Math.floor(Date.now() / 1000));
-      if (store.enqueueMessage({ id, groupJid: jid, groupName: WATCH_GROUPS[jid], sender, senderPhone, ts, text })) {
+      if (store.enqueueMessage({ id, groupJid: jid, groupName: WATCH_GROUPS[jid], sender, senderPhone, msgKey: msg.key, ts, text })) {
         added += 1;
       }
     }
-    if (added) console.log(`[${new Date().toISOString()}] Queued ${added} new message(s).`);
+    if (added) {
+      console.log(`[${new Date().toISOString()}] Queued ${added} new message(s); triggering in ${DEBOUNCE_MS / 1000}s.`);
+      scheduleDebouncedCycle();
+    }
   });
 }
 

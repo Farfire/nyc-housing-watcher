@@ -27,15 +27,19 @@ export async function processPending({
   classify,
   sendSlack,
   sendRawSlack,
+  markRead,
+  onDecision,
   maxLlmCallsPerDay = 60,
   maxSlackAlertsPerDay = 40,
   maxAttempts = 5,
 }) {
-  const stats = { classified: 0, matched: 0, notified: 0, retriedSlack: 0, errors: 0, capped: false };
+  const stats = { classified: 0, matched: 0, notified: 0, markedRead: 0, errors: 0, capped: false };
   const today = new Date().toISOString().slice(0, 10);
+  const log = (entry) => onDecision?.({ at: new Date().toISOString(), ...entry });
 
   async function tripCap(reason) {
     stats.capped = true;
+    log({ decision: "capped", reason });
     const u = store.getDailyUsage(today);
     if (!u.cap_notified && sendRawSlack) {
       try {
@@ -60,7 +64,10 @@ export async function processPending({
       store.recordLlmCall(today);
       results = await classify(batch);
     } catch (err) {
-      for (const msg of batch) store.markFailed(msg.id, "classify_failed", err);
+      for (const msg of batch) {
+        store.markFailed(msg.id, "classify_failed", err);
+        log({ id: msg.id, group: msg.group_name, decision: "classify_failed", error: String(err) });
+      }
       stats.errors += batch.length;
       break;
     }
@@ -70,15 +77,35 @@ export async function processPending({
       const r = byId.get(msg.id);
       if (!r) {
         store.markFailed(msg.id, "classify_failed", "missing from classifier output");
+        log({ id: msg.id, group: msg.group_name, decision: "classify_failed", error: "missing from classifier output" });
         stats.errors += 1;
         continue;
       }
       stats.classified += 1;
       if (r.match) {
+        // Matched -> never mark as read; leave unread in WhatsApp and queue for Slack delivery.
         store.markMatched(msg.id, r);
         stats.matched += 1;
       } else {
+        // Skipped -> mark as read in WhatsApp so irrelevant chatter clears unread badges.
         store.markSkipped(msg.id);
+        let readOk = false;
+        if (markRead && msg.msg_key_json) {
+          try {
+            await markRead(JSON.parse(msg.msg_key_json));
+            readOk = true;
+            stats.markedRead += 1;
+          } catch {}
+        }
+        log({
+          id: msg.id,
+          group: msg.group_name,
+          category: r.category || "skip",
+          decision: "skipped",
+          marked_read: readOk,
+          reason: r.summary,
+          snippet: msg.text.slice(0, 120),
+        });
       }
     }
   }
@@ -111,9 +138,28 @@ export async function processPending({
         store.recordSlackAlert(today);
         for (const m of cluster.msgs) store.markNotified(m.id, slackTs);
         stats.notified += 1;
+        log({
+          ids: cluster.msgs.map((m) => m.id),
+          groups,
+          category: info.category || "housing",
+          decision: "notified",
+          repost: isRepost,
+          marked_read: false,
+          slack_ts: slackTs,
+          summary: info.summary,
+        });
       } catch (err) {
         for (const m of cluster.msgs) store.markFailed(m.id, "slack_failed", err);
         stats.errors += cluster.msgs.length;
+        log({
+          ids: cluster.msgs.map((m) => m.id),
+          groups,
+          category: info.category || "housing",
+          decision: "slack_failed",
+          marked_read: false,
+          error: String(err),
+          summary: info.summary,
+        });
       }
     }
   }
