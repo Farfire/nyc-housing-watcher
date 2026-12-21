@@ -336,7 +336,9 @@ test("marks only skipped messages as read, notifies deals with 🏷️, and logs
       sent.push(formatSlackAlert(msg, info, opts));
       return "1700000000.000900";
     },
-    markRead: async (key) => marked.push(key.id),
+    markRead: async (keys) => {
+      for (const key of Array.isArray(keys) ? keys : [keys]) marked.push(key.id);
+    },
     onDecision: (d) => decisions.push(d),
   });
 
@@ -344,9 +346,55 @@ test("marks only skipped messages as read, notifies deals with 🏷️, and logs
   assert.equal(stats.markedRead, 1);
   assert.deepEqual(marked, ["s1"]);
   assert.match(sent[0], /^🏷️ \*\$90 · Tickets · NYC\*/);
-  assert.equal(decisions.length, 2);
+  assert.equal(decisions.length, 3);
   assert.equal(decisions.find((d) => d.id === "s1").marked_read, true);
   assert.equal(decisions.find((d) => d.decision === "notified").slack_ts, "1700000000.000900");
   assert.equal(decisions.find((d) => d.decision === "notified").marked_read, false);
+  store.close();
+});
+
+test("marks every skipped message in a batch read but leaves matches unread (e.g. photo album + text)", async () => {
+  const store = openStore(":memory:");
+  store.enqueueMessage({
+    id: "hit",
+    groupJid: "111@g.us",
+    groupName: "Group A",
+    sender: "Ann",
+    msgKey: { remoteJid: "111@g.us", id: "hit" },
+    ts: 600,
+    text: "Full 1BR lease takeover in LIC from May 2027, 7 months, $3100.",
+  });
+  for (const id of ["img1", "img2", "img3"]) {
+    store.enqueueMessage({
+      id,
+      groupJid: "111@g.us",
+      groupName: "Group A",
+      sender: "Ann",
+      msgKey: { remoteJid: "111@g.us", id },
+      ts: 601,
+      text: "(image)",
+    });
+  }
+
+  const marked = [];
+  const stats = await processPending({
+    store,
+    watchGroups: WATCH_GROUPS,
+    classify: async (batch) =>
+      batch.map((m) =>
+        m.id === "hit"
+          ? { id: "hit", match: true, category: "housing", rent: "$3,100", size: "1B/1BA", dates: "May 2027", neighborhood: "LIC", summary: "Full 1BR lease takeover." }
+          : { id: m.id, match: false, category: "skip", rent: "N/A", size: "N/A", dates: "N/A", neighborhood: "NYC", summary: "Photo attachment." }
+      ),
+    sendSlack: async () => "ts-album",
+    markRead: async (keys) => {
+      for (const key of keys) marked.push(key.id);
+    },
+  });
+
+  assert.equal(stats.matched, 1);
+  assert.equal(stats.markedRead, 3);
+  assert.deepEqual(marked.sort(), ["img1", "img2", "img3"]);
+  assert.ok(!marked.includes("hit"));
   store.close();
 });

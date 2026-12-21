@@ -1,5 +1,20 @@
 const BATCH_SIZE = 20;
 
+async function markSkippedKeysInBatch(batchMsgs, resultsById, markRead, stats) {
+  if (!markRead) return;
+  const skippedKeys = [];
+  for (const msg of batchMsgs) {
+    const r = resultsById.get(msg.id);
+    if (!r || r.match || !msg.msg_key_json) continue;
+    skippedKeys.push(JSON.parse(msg.msg_key_json));
+  }
+  if (!skippedKeys.length) return;
+  try {
+    await markRead(skippedKeys);
+    stats.markedRead += skippedKeys.length;
+  } catch {}
+}
+
 function tokenSet(text) {
   return new Set(
     String(text || "")
@@ -73,6 +88,8 @@ export async function processPending({
     }
 
     const byId = new Map(results.map((r) => [r.id, r]));
+    await markSkippedKeysInBatch(batch, byId, markRead, stats);
+
     for (const msg of batch) {
       const r = byId.get(msg.id);
       if (!r) {
@@ -86,23 +103,23 @@ export async function processPending({
         // Matched -> never mark as read; leave unread in WhatsApp and queue for Slack delivery.
         store.markMatched(msg.id, r);
         stats.matched += 1;
+        log({
+          id: msg.id,
+          group: msg.group_name,
+          category: r.category || "housing",
+          decision: "matched",
+          marked_read: false,
+          reason: r.summary,
+          snippet: msg.text.slice(0, 120),
+        });
       } else {
-        // Skipped -> mark as read in WhatsApp so irrelevant chatter clears unread badges.
         store.markSkipped(msg.id);
-        let readOk = false;
-        if (markRead && msg.msg_key_json) {
-          try {
-            await markRead(JSON.parse(msg.msg_key_json));
-            readOk = true;
-            stats.markedRead += 1;
-          } catch {}
-        }
         log({
           id: msg.id,
           group: msg.group_name,
           category: r.category || "skip",
           decision: "skipped",
-          marked_read: readOk,
+          marked_read: Boolean(msg.msg_key_json && markRead),
           reason: r.summary,
           snippet: msg.text.slice(0, 120),
         });

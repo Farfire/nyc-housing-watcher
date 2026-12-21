@@ -39,15 +39,15 @@ export function openStore(dbPath) {
   `);
 
   // Safe migrations for existing SQLite volumes.
-  for (const col of ["sender_phone TEXT", "msg_key_json TEXT"]) {
+  for (const col of ["sender_phone TEXT", "msg_key_json TEXT", "image_b64 TEXT"]) {
     try {
       db.exec(`ALTER TABLE messages ADD COLUMN ${col}`);
     } catch {}
   }
 
   const insertMsg = db.prepare(`
-    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, status, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+    INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, image_b64, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
   `);
   const upsertWmOnMsg = db.prepare(`
     INSERT INTO watermarks (group_jid, group_name, last_msg_ts, last_checked_at)
@@ -64,7 +64,7 @@ export function openStore(dbPath) {
       last_checked_at = excluded.last_checked_at
   `);
   const selectUnclassified = db.prepare(`
-    SELECT id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text
+    SELECT id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, image_b64
     FROM messages
     WHERE status IN ('pending', 'classify_failed') AND attempts < ?
     ORDER BY ts ASC
@@ -98,11 +98,11 @@ export function openStore(dbPath) {
     ON CONFLICT(day) DO UPDATE SET cap_notified = 1
   `);
   const updateSkipped = db.prepare(`
-    UPDATE messages SET status = 'skipped', is_match = 0, last_error = NULL, updated_at = ?
+    UPDATE messages SET status = 'skipped', is_match = 0, last_error = NULL, image_b64 = NULL, updated_at = ?
     WHERE id = ?
   `);
   const updateMatchedPendingSlack = db.prepare(`
-    UPDATE messages SET status = 'slack_failed', is_match = 1, match_json = ?, updated_at = ?
+    UPDATE messages SET status = 'slack_failed', is_match = 1, match_json = ?, image_b64 = NULL, updated_at = ?
     WHERE id = ?
   `);
   const updateNotified = db.prepare(`
@@ -116,10 +116,10 @@ export function openStore(dbPath) {
 
   return {
     db,
-    enqueueMessage({ id, groupJid, groupName, sender, senderPhone = null, msgKey = null, ts, text }) {
+    enqueueMessage({ id, groupJid, groupName, sender, senderPhone = null, msgKey = null, ts, text, imageB64 = null }) {
       const now = Date.now();
       const keyJson = msgKey ? JSON.stringify(msgKey) : null;
-      const info = insertMsg.run(id, groupJid, groupName, sender, senderPhone, keyJson, ts, text, now);
+      const info = insertMsg.run(id, groupJid, groupName, sender, senderPhone, keyJson, ts, text, imageB64, now);
       upsertWmOnMsg.run(groupJid, groupName, ts);
       return info.changes > 0;
     },

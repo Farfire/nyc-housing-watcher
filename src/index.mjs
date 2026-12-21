@@ -4,6 +4,7 @@ import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, useMultiFile
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { classifyBatch } from "./classifier.mjs";
+import { describeInbound, downloadImageBase64 } from "./message-content.mjs";
 import { processPending } from "./processor.mjs";
 import { postRawSlackText, postSlackAlert } from "./slack.mjs";
 import { openStore } from "./store.mjs";
@@ -38,19 +39,7 @@ if (!Object.keys(WATCH_GROUPS).length) {
 fs.mkdirSync(path.join(DATA_DIR, "auth"), { recursive: true });
 const store = openStore(path.join(DATA_DIR, "state.db"));
 
-// Extract text or caption only; never download or inspect image/video bytes.
-export function extractText(message) {
-  if (!message) return "";
-  const m = message.ephemeralMessage?.message || message.viewOnceMessage?.message || message;
-  return (
-    m.conversation ||
-    m.extendedTextMessage?.text ||
-    m.imageMessage?.caption ||
-    m.videoMessage?.caption ||
-    m.documentMessage?.caption ||
-    ""
-  ).trim();
-}
+export { describeInbound as extractText } from "./message-content.mjs";
 
 let activeSock = null;
 let debounceTimer = null;
@@ -82,8 +71,9 @@ async function runCycle(reason) {
       classify: (batch) => classifyBatch(batch, { apiKey: GEMINI_API_KEY, model: GEMINI_MODEL }),
       sendSlack: (msg, info, opts) => postSlackAlert(msg, info, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID, ...opts }),
       sendRawSlack: (text) => postRawSlackText(text, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID }),
-      markRead: async (msgKey) => {
-        if (activeSock) await activeSock.readMessages([msgKey]);
+      markRead: async (msgKeys) => {
+        const keys = Array.isArray(msgKeys) ? msgKeys : [msgKeys];
+        if (activeSock && keys.length) await activeSock.readMessages(keys);
       },
       onDecision: appendDecisionLog,
     });
@@ -131,19 +121,35 @@ async function connectWhatsApp() {
     }
   });
 
-  sock.ev.on("messages.upsert", ({ messages }) => {
+  const mediaLogger = pino({ level: "silent" });
+
+  sock.ev.on("messages.upsert", async ({ messages }) => {
     let added = 0;
     for (const msg of messages) {
       const jid = msg.key?.remoteJid;
       if (!jid || !(jid in WATCH_GROUPS) || msg.key.fromMe) continue;
-      const text = extractText(msg.message);
-      if (!text) continue;
+      const described = describeInbound(msg.message);
+      if (!described) continue;
       const id = msg.key.id;
       const pnJid = msg.key.participantAlt || msg.key.participant || "";
       const senderPhone = pnJid.endsWith("@s.whatsapp.net") ? pnJid.split("@")[0].replace(/\D/g, "") : null;
       const sender = msg.pushName || (senderPhone ? `+${senderPhone}` : "Unknown");
       const ts = Number(msg.messageTimestamp || Math.floor(Date.now() / 1000));
-      if (store.enqueueMessage({ id, groupJid: jid, groupName: WATCH_GROUPS[jid], sender, senderPhone, msgKey: msg.key, ts, text })) {
+      let imageB64 = null;
+      if (described.hasImage) {
+        imageB64 = await downloadImageBase64(sock, msg, mediaLogger);
+      }
+      if (store.enqueueMessage({
+        id,
+        groupJid: jid,
+        groupName: WATCH_GROUPS[jid],
+        sender,
+        senderPhone,
+        msgKey: msg.key,
+        ts,
+        text: described.text,
+        imageB64,
+      })) {
         added += 1;
       }
     }

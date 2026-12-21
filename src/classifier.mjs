@@ -13,6 +13,7 @@ Return category="deal" (match=true) IF the message is an interesting non-housing
 Otherwise return category="skip" (match=false).
 
 Important:
+- Some messages include an attached image (has_image=true); read text and any image for listing details.
 - If price/rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
 - For housing, format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A". For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike").
 - For dates, copy ONLY the exact availability/event date stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
@@ -46,10 +47,20 @@ export async function classifyBatch(
     group: m.group_name,
     sender: m.sender,
     text: m.text.slice(0, 1500),
+    has_image: Boolean(m.image_b64),
   }));
+
+  const userParts = [{ text: `Messages JSON:\n${JSON.stringify(payload)}` }];
+  for (const m of messages) {
+    if (m.image_b64) {
+      userParts.push({ text: `Image for message id ${m.id}:` });
+      userParts.push({ inlineData: { mimeType: "image/jpeg", data: m.image_b64 } });
+    }
+  }
+
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents: [{ role: "user", parts: [{ text: JSON.stringify(payload) }] }],
+    contents: [{ role: "user", parts: userParts }],
     generationConfig: {
       temperature: 0,
       responseMimeType: "application/json",
