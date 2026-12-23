@@ -155,7 +155,11 @@ async function connectWhatsApp() {
       if (jid?.endsWith("@g.us") && !(jid in WATCH_GROUPS) && !joinedGroupIds.has(jid)) await refreshGroups(sock);
       if (!jid || !(jid in WATCH_GROUPS) || msg.key.fromMe) continue;
       const described = describeInbound(msg.message);
-      if (!described) continue;
+      if (!described) {
+        // Stickers, voice notes, etc. can never match, so clear them too. Leave messages this device could not decrypt.
+        if (msg.message && !msg.messageStubType && !msg.message.placeholderMessage) await sock.readMessages([msg.key]).catch(() => {});
+        continue;
+      }
       const id = msg.key.id;
       const pnJid = msg.key.participantAlt || msg.key.participant || "";
       const senderPhone = pnJid.endsWith("@s.whatsapp.net") ? pnJid.split("@")[0].replace(/\D/g, "") : null;
