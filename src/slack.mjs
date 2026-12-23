@@ -1,15 +1,16 @@
 export function formatSlackAlert(msg, info, { groups = [msg.group_name], isRepost = false } = {}) {
-  const isDeal = info.category === "deal";
-  const price = info.rent && info.rent !== "Not mentioned" && info.rent !== "N/A" ? info.rent : isDeal ? "Price N/A" : "Rent N/A";
-  const size = info.size && info.size !== "N/A" ? info.size : isDeal ? "Offer" : "Size N/A";
+  const isEvent = info.category === "event";
+  const isExtra = isEvent || info.category === "deal";
+  const price = info.rent && info.rent !== "Not mentioned" && info.rent !== "N/A" ? info.rent : isExtra ? "Price N/A" : "Rent N/A";
+  const size = info.size && info.size !== "N/A" ? info.size : isEvent ? "Event" : isExtra ? "Offer" : "Size N/A";
   const area = info.neighborhood && info.neighborhood !== "N/A" ? info.neighborhood : "NYC";
-  const icon = isDeal ? "🏷️" : "🏠";
+  const icon = isEvent ? "🎉" : isExtra ? "🏷️" : "🏠";
   const prefix = isRepost ? "🔁 *Repost* · " : "";
 
   const lines = [`${prefix}${icon} *${price} · ${size} · ${area}*`];
 
   const avail = info.dates && info.dates !== "N/A" && info.dates !== "Not mentioned" ? info.dates : "";
-  if (avail) lines.push(`*${isDeal ? "Date" : "Available"}:* ${avail}`);
+  if (avail) lines.push(`*${isExtra ? "Date" : "Available"}:* ${avail}`);
 
   lines.push(info.summary);
 

@@ -10,12 +10,17 @@ Return category="deal" (match=true) IF the message is an interesting non-housing
 - Someone selling furniture, electronics, bikes, or useful items in NYC, OR reselling concert/show/sports/event tickets, OR sharing a genuinely useful deal/perk/opportunity.
 - REJECT people asking to buy/find something, casual chatter, questions, or spam.
 
+Return category="event" (match=true) IF the message announces or invites people to a specific upcoming event or outing in the NYC area that readers can join:
+- Parties, concerts, festivals, shows, exhibitions, sports games or matches, meetups, group drinks or dinners, day trips, networking evenings, free or cheap things to do.
+- It must name what it is plus a date, a place, or a link. REJECT vague chat ("anyone out tonight?"), questions asking for ideas, events outside the NYC area, and housing or job posts.
+- Someone reselling their own tickets stays category="deal".
+
 Otherwise return category="skip" (match=false).
 
 Important:
 - Some messages include an attached image (has_image=true); read text and any image for listing details.
 - If price/rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
-- For housing, format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A". For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike").
+- For housing, format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A". For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike"). For events, set size to the event type (e.g., "Concert", "Party", "Meetup") and rent to the entry price, or "Free" only if stated.
 - For dates, copy ONLY the exact availability/event date stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
 - Keep summary to ONE ultra-short factual sentence (max 15 words).`;
 
@@ -26,7 +31,7 @@ const RESPONSE_SCHEMA = {
     properties: {
       id: { type: "STRING" },
       match: { type: "BOOLEAN" },
-      category: { type: "STRING", enum: ["housing", "deal", "skip"] },
+      category: { type: "STRING", enum: ["housing", "deal", "event", "skip"] },
       rent: { type: "STRING" },
       size: { type: "STRING" },
       dates: { type: "STRING" },

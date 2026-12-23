@@ -4,11 +4,11 @@ Always-on, low-token WhatsApp group watcher that filters NYC long-term apartment
 
 ## How it works
 
-1. Connects to WhatsApp as a **read-only linked device** (`@whiskeysockets/baileys`) and listens only to the group JIDs configured in `WATCH_GROUPS_JSON`.
+1. Connects to WhatsApp as a **read-only linked device** (`@whiskeysockets/baileys`) and listens only to the group JIDs configured in `WATCH_GROUPS_JSON`, plus every joined group inside the communities in `WATCH_COMMUNITIES`.
 2. Persists incoming text messages (and media captions, never downloading image bytes) to a local **SQLite** database (`node:sqlite`) with per-group watermarks.
 3. Every 5 minutes (and immediately on startup to catch up after any outage):
    - Uses **0 LLM tokens** when no new messages exist.
-   - Batches pending text messages to **Gemini Flash-Lite** for structured JSON filtering (full apartment, 6+ months starting spring 2027, NYC area; matches even when rent is omitted).
+   - Batches pending text messages to **Gemini Flash-Lite** for structured JSON filtering (full apartment, 6+ months starting spring 2027, NYC area; matches even when rent is omitted), plus useful deals (🏷️) and NYC events (🎉).
    - Posts each match to Slack via `chat.postMessage` and marks it notified only after Slack returns `ok: true` with a message timestamp; failed Slack deliveries retry automatically on the next cycle without re-calling Gemini.
 
 ## Local setup

@@ -4,6 +4,7 @@ import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, useMultiFile
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { classifyBatch } from "./classifier.mjs";
+import { addCommunityGroups, listCommunityGroups } from "./groups.mjs";
 import { describeInbound, downloadImageBase64 } from "./message-content.mjs";
 import { processPending } from "./processor.mjs";
 import { postRawSlackText, postSlackAlert } from "./slack.mjs";
@@ -28,6 +29,7 @@ const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 45_000);
 const DATA_DIR = process.env.DATA_DIR || "./data";
 const DECISIONS_LOG = path.join(DATA_DIR, "decisions.jsonl");
 const WATCH_GROUPS = JSON.parse(process.env.WATCH_GROUPS_JSON || "{}");
+const WATCH_COMMUNITIES = (process.env.WATCH_COMMUNITIES || "").split(",").map((s) => s.trim()).filter(Boolean);
 
 for (const [k, v] of Object.entries({ GEMINI_API_KEY, SLACK_BOT_TOKEN, SLACK_CHANNEL_ID })) {
   if (!v) throw new Error(`Missing required environment variable: ${k}`);
@@ -44,6 +46,7 @@ export { describeInbound as extractText } from "./message-content.mjs";
 let activeSock = null;
 let debounceTimer = null;
 let running = false;
+const joinedGroupIds = new Set();
 
 function appendDecisionLog(entry) {
   const line = JSON.stringify(entry);
@@ -85,6 +88,26 @@ async function runCycle(reason) {
   }
 }
 
+async function refreshGroups(sock) {
+  if (!WATCH_COMMUNITIES.length) return;
+  try {
+    const first = !joinedGroupIds.size;
+    const joined = Object.values(await sock.groupFetchAllParticipating());
+    for (const g of joined) joinedGroupIds.add(g.id);
+    const added = addCommunityGroups(WATCH_GROUPS, WATCH_COMMUNITIES, joined);
+    if (added.length) console.log(`[groups] Now also watching: ${added.join(" | ")}`);
+    if (!first) return;
+    console.log(`[groups] Watching ${Object.keys(WATCH_GROUPS).length}: ${Object.values(WATCH_GROUPS).join(" | ")}`);
+    console.log(`[groups] Joined, not watched: ${joined.filter((g) => !(g.id in WATCH_GROUPS)).map((g) => g.subject).join(" | ")}`);
+    for (const community of WATCH_COMMUNITIES) {
+      const open = (await listCommunityGroups(sock, community)).filter((g) => !joinedGroupIds.has(g.id));
+      console.log(`[groups] Not joined in ${community}: ${open.map((g) => g.subject).join(" | ")}`);
+    }
+  } catch (err) {
+    console.warn(`[groups] refresh failed: ${err?.message || err}`);
+  }
+}
+
 async function connectWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState(path.join(DATA_DIR, "auth"));
   const { version } = await fetchLatestBaileysVersion();
@@ -109,6 +132,7 @@ async function connectWhatsApp() {
       activeSock = sock;
       console.log(`[${new Date().toISOString()}] WhatsApp connected (watching ${Object.keys(WATCH_GROUPS).length} groups).`);
       runCycle("connected");
+      refreshGroups(sock);
     } else if (connection === "close") {
       activeSock = null;
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -127,6 +151,8 @@ async function connectWhatsApp() {
     let added = 0;
     for (const msg of messages) {
       const jid = msg.key?.remoteJid;
+      // A group unseen so far was joined after startup: check whether it belongs to a watched community.
+      if (jid?.endsWith("@g.us") && !(jid in WATCH_GROUPS) && !joinedGroupIds.has(jid)) await refreshGroups(sock);
       if (!jid || !(jid in WATCH_GROUPS) || msg.key.fromMe) continue;
       const described = describeInbound(msg.message);
       if (!described) continue;

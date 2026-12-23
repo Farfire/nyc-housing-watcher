@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyBatch } from "../src/classifier.mjs";
+import { addCommunityGroups } from "../src/groups.mjs";
 import { processPending } from "../src/processor.mjs";
+import { formatSlackAlert } from "../src/slack.mjs";
 import { openStore } from "../src/store.mjs";
 
 const WATCH = { "120363111111111111@g.us": "NY HOUSING 2026" };
@@ -216,4 +218,46 @@ test("customer classifier path sends fake image bytes to Gemini payload (mocked 
   const parts = capturedBody.contents[0].parts;
   assert.ok(parts.some((p) => p.text?.includes("has_image")));
   assert.ok(parts.some((p) => p.inlineData?.data === FAKE_JPEG_B64));
+});
+
+test("customer burst across a newly joined community group: event alerts once, album photos and chatter marked read", async () => {
+  const watch = { "111@g.us": "Known" };
+  const joined = [
+    { id: "111@g.us", subject: "Renamed", linkedParent: "900@g.us" },
+    { id: "222@g.us", subject: "Events", linkedParent: "900@g.us" },
+    { id: "333@g.us", subject: "NYC", linkedParent: "900@g.us", isCommunityAnnounce: true },
+    { id: "444@g.us", subject: "Other city", linkedParent: "901@g.us" },
+    { id: "900@g.us", subject: "NYC", isCommunity: true },
+  ];
+  assert.deepEqual(addCommunityGroups(watch, ["900@g.us"], joined), ["Events", "NYC Announcements"]);
+  assert.deepEqual(watch, { "111@g.us": "Known", "222@g.us": "Events", "333@g.us": "NYC Announcements" });
+  assert.deepEqual(addCommunityGroups(watch, ["900@g.us"], joined), []);
+
+  const store = openStore(":memory:");
+  const texts = { ev: "Rooftop party Friday 9 PM in Bushwick, free entry!", p1: "(image)", p2: "(image)", chat: "Anyone out tonight?" };
+  for (const [id, text] of Object.entries(texts)) {
+    store.enqueueMessage({
+      id, groupJid: "222@g.us", groupName: watch["222@g.us"], sender: "Host",
+      msgKey: { remoteJid: "222@g.us", id }, ts: 1_700_000_300, text,
+      imageB64: text === "(image)" ? FAKE_JPEG_B64 : null,
+    });
+  }
+  const read = [];
+  const sent = [];
+  await processPending({
+    store,
+    watchGroups: watch,
+    classify: async (batch) => batch.map((m) => ({
+      id: m.id, match: m.id === "ev", category: m.id === "ev" ? "event" : "skip",
+      rent: "Free", size: "Party", dates: "Friday 9 PM", neighborhood: "Bushwick", summary: "Rooftop party.",
+    })),
+    sendSlack: async (msg, info, opts) => {
+      sent.push(formatSlackAlert(msg, info, opts));
+      return "1700000000.event";
+    },
+    markRead: async (keys) => read.push(...keys.map((k) => k.id)),
+  });
+  assert.deepEqual(sent, ["🎉 *Free · Party · Bushwick*\n*Date:* Friday 9 PM\nRooftop party.\n*By:* Host\n*Group:* Events"]);
+  assert.deepEqual(read.sort(), ["chat", "p1", "p2"]);
+  store.close();
 });
