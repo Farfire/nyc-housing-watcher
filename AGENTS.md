@@ -11,4 +11,5 @@ Project-only rules and facts go here. Global rules: ~/.agents/AGENTS.md.
 - Run tests with `npm test` (unit + **customer-flow** scenarios in `test/customer-flow.test.mjs`: multi-message bursts, fake image bytes, read vs unread outcomes).
 
 ## Done means (this repo)
+- Every time you finish a change, commit, push to `main` and run `fly deploy` without asking. Check for private values first: this repository is public.
 - Follow global `done-check`: before deploy, `npm test` must pass and customer-flow tests must cover at least one album-style burst (text + several images), skipped-only batch (all marked read), and a retained match (only that message stays unread).
