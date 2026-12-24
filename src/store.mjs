@@ -77,13 +77,8 @@ export function openStore(dbPath) {
     ORDER BY ts ASC
     LIMIT ?
   `);
-  const selectRecentNotified = db.prepare(`
-    SELECT id, text, updated_at
-    FROM messages
-    WHERE status = 'notified'
-    ORDER BY updated_at DESC
-    LIMIT ?
-  `);
+  // shortcut: compares against the full history in memory, add a time limit past ~50k messages.
+  const selectHistory = db.prepare(`SELECT id, ts, text, match_json FROM messages ORDER BY ts ASC`);
   const getDaily = db.prepare(`SELECT llm_calls, slack_alerts, cap_notified FROM daily_usage WHERE day = ?`);
   const incLlm = db.prepare(`
     INSERT INTO daily_usage (day, llm_calls) VALUES (?, 1)
@@ -129,8 +124,8 @@ export function openStore(dbPath) {
     getUnsentMatches(limit = 50, maxAttempts = 5) {
       return selectUnsentMatches.all(maxAttempts, limit);
     },
-    getRecentNotified(limit = 200) {
-      return selectRecentNotified.all(limit);
+    getHistory() {
+      return selectHistory.all();
     },
     getDailyUsage(day = new Date().toISOString().slice(0, 10)) {
       return getDaily.get(day) || { llm_calls: 0, slack_alerts: 0, cap_notified: 0 };

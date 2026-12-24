@@ -223,7 +223,7 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   assert.doesNotMatch(sent[0], /Unknown/);
   assert.doesNotMatch(sent[0], /wa\.me/);
   assert.match(sent[0], /\*Available:\* May 10, 2027/);
-  assert.match(sent[0], /\*Groups:\*\n• Group A\n• Group B$/);
+  assert.match(sent[0], /\*Groups:\*\n• Group A\n• Group B\n🆕 First time seen$/);
   assert.doesNotMatch(sent[0], /🔁/);
 
   // Cycle 2: later very similar repost -> sends again tagged with 🔁 *Repost*
@@ -232,7 +232,7 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
     groupJid: "111@g.us",
     groupName: "Group A",
     sender: "Emma",
-    ts: 900,
+    ts: 400 + 3 * 86_400,
     text: "Furnished studio available in Midtown West starting May 2027 for 6 months, $2800/mo! Still available.",
   });
   const s2 = await processPending({
@@ -246,8 +246,8 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   });
   assert.equal(s2.notified, 1);
   assert.equal(sent.length, 2);
-  assert.match(sent[1], /^🔁 \*Repost\* · 🏠/);
-  assert.match(sent[1], /\*Group:\* Group A$/);
+  assert.match(sent[1], /^🔁 \*Repost:\* 🏠/);
+  assert.match(sent[1], /\*Group:\* Group A\n\*History:\* posted 2 times since Dec 31 \(3 days ago\)$/);
   store.close();
 });
 

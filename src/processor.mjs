@@ -1,3 +1,5 @@
+import { findHistory, isCrossPost } from "./reposts.mjs";
+
 const BATCH_SIZE = 20;
 
 async function markSkippedKeysInBatch(batchMsgs, resultsById, markRead, stats) {
@@ -13,27 +15,6 @@ async function markSkippedKeysInBatch(batchMsgs, resultsById, markRead, stats) {
     await markRead(skippedKeys);
     stats.markedRead += skippedKeys.length;
   } catch {}
-}
-
-function tokenSet(text) {
-  return new Set(
-    String(text || "")
-      .toLowerCase()
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/[^\p{L}\p{N}]+/gu, " ")
-      .trim()
-      .split(/\s+/)
-      .filter((w) => w.length > 1)
-  );
-}
-
-export function isSimilarText(a, b, threshold = 0.75) {
-  const sa = tokenSet(a);
-  const sb = tokenSet(b);
-  if (!sa.size || !sb.size) return false;
-  let inter = 0;
-  for (const w of sa) if (sb.has(w)) inter += 1;
-  return inter / (sa.size + sb.size - inter) >= threshold;
 }
 
 export async function processPending({
@@ -127,13 +108,13 @@ export async function processPending({
     }
   }
 
-  // 2) Merge cross-posts within the current unsent batch, and flag later reposts with 🔁
+  // 2) Merge cross-posts within the current unsent batch, and compare each listing with every earlier post
   const unsent = store.getUnsentMatches(50, maxAttempts);
   if (unsent.length) {
-    const priorNotified = store.getRecentNotified(200);
+    const history = store.getHistory();
     const clusters = [];
     for (const msg of unsent) {
-      const existing = clusters.find((c) => isSimilarText(c.lead.text, msg.text));
+      const existing = clusters.find((c) => isCrossPost(c.lead, msg));
       if (existing) {
         existing.msgs.push(msg);
       } else {
@@ -149,9 +130,10 @@ export async function processPending({
       const lead = cluster.lead;
       const info = JSON.parse(lead.match_json || "{}");
       const groups = [...new Set(cluster.msgs.map((m) => m.group_name))];
-      const isRepost = priorNotified.some((p) => isSimilarText(p.text, lead.text));
+      const clusterIds = new Set(cluster.msgs.map((m) => m.id));
+      const seen = findHistory(lead, history.filter((p) => !clusterIds.has(p.id)));
       try {
-        const slackTs = await sendSlack(lead, info, { groups, isRepost });
+        const slackTs = await sendSlack(lead, info, { groups, seen });
         store.recordSlackAlert(today);
         for (const m of cluster.msgs) store.markNotified(m.id, slackTs);
         stats.notified += 1;
@@ -160,7 +142,8 @@ export async function processPending({
           groups,
           category: info.category || "housing",
           decision: "notified",
-          repost: isRepost,
+          repost: Boolean(seen?.isRepost),
+          posts: seen?.posts ?? 1,
           marked_read: false,
           slack_ts: slackTs,
           summary: info.summary,

@@ -1,11 +1,20 @@
-export function formatSlackAlert(msg, info, { groups = [msg.group_name], isRepost = false } = {}) {
+function historyLine(seen) {
+  if (!seen) return "🆕 First time seen";
+  if (!seen.isRepost) return "🆕 First seen less than 12 h ago";
+  const since = new Date(seen.firstTs * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+  const ago = seen.days > 1 ? `${seen.days} days ago` : "1 day ago";
+  const price = seen.oldRent ? ` · price was ${seen.oldRent}` : "";
+  return `*History:* posted ${seen.posts} times since ${since} (${ago})${price}`;
+}
+
+export function formatSlackAlert(msg, info, { groups = [msg.group_name], seen = null } = {}) {
   const isEvent = info.category === "event";
   const isExtra = isEvent || info.category === "deal";
   const price = info.rent && info.rent !== "Not mentioned" && info.rent !== "N/A" ? info.rent : isExtra ? "Price N/A" : "Rent N/A";
   const size = info.size && info.size !== "N/A" ? info.size : isEvent ? "Event" : isExtra ? "Offer" : "Size N/A";
   const area = info.neighborhood && info.neighborhood !== "N/A" ? info.neighborhood : "NYC";
   const icon = isEvent ? "🎉" : isExtra ? "🏷️" : "🏠";
-  const prefix = isRepost ? "🔁 *Repost* · " : "";
+  const prefix = seen?.isRepost ? "🔁 *Repost:* " : "";
 
   const lines = [`${prefix}${icon} *${price} · ${size} · ${area}*`];
 
@@ -23,6 +32,8 @@ export function formatSlackAlert(msg, info, { groups = [msg.group_name], isRepos
   } else {
     lines.push("*Groups:*", ...uniqueGroups.map((g) => `• ${g}`));
   }
+
+  if (!isExtra || seen?.isRepost) lines.push(historyLine(seen));
 
   return lines.join("\n");
 }
@@ -42,6 +53,6 @@ export async function postRawSlackText(text, { token, channelId, fetchImpl = fet
   return data.ts;
 }
 
-export async function postSlackAlert(msg, info, { token, channelId, groups, isRepost = false, fetchImpl = fetch }) {
-  return postRawSlackText(formatSlackAlert(msg, info, { groups, isRepost }), { token, channelId, fetchImpl });
+export async function postSlackAlert(msg, info, { token, channelId, groups, seen = null, fetchImpl = fetch }) {
+  return postRawSlackText(formatSlackAlert(msg, info, { groups, seen }), { token, channelId, fetchImpl });
 }
