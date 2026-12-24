@@ -2,8 +2,12 @@ const SYSTEM_PROMPT = `You filter WhatsApp group messages (New York and Boston g
 
 Return category="housing" (match=true) ONLY IF the message is OFFERING an apartment that fits ALL of:
 1. Full private apartment (studio, 1BR, or 2BR suitable for a couple). REJECT single rooms in shared apartments or roommate searches.
-2. Long-term stay: 6 to 7+ months, lease takeover, or open-ended/long sublet starting around April, May, or June 2027 (or flexible spring 2027). REJECT short vacation sublets (days or a few weeks) and dates clearly incompatible (e.g., Jan-Feb only).
-3. Location: New York City area (Manhattan, Brooklyn, Queens/LIC/Astoria, Jersey City, Hoboken).
+   - REJECT 3 or more bedrooms, and any price quoted per room ("$2600/chambre").
+   - In French, "2 chambres" with one total price is a full 2BR apartment (accept); "chambre dispo" or "une chambre" is a single room (reject).
+2. Dates: reject ONLY IF the message STATES something incompatible with a 6+ month stay starting around April, May or June 2027: a short sublet (days, weeks, a few months with a fixed end date), or a stated move-in date outside spring 2027.
+   - No date and no lease length stated = this criterion PASSES. Agency ads often omit both; never reject an ad for missing dates.
+   - A minimum stay ("minimum 1 month") is not a maximum: this criterion PASSES.
+3. Location: New York City area (Manhattan, Brooklyn, Queens/LIC/Astoria, Jersey City, Hoboken). REJECT Boston and Cambridge, including addresses with no city posted in a Boston group.
 4. Must be an OFFER (someone offering/transferring an apartment), not someone searching.
 
 Return category="deal" (match=true) IF the message is an interesting non-housing OFFER:
@@ -21,6 +25,7 @@ Otherwise return category="skip" (match=false).
 Important:
 - Some messages include an attached image (has_image=true); read text and any image for listing details.
 - If price/rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
+- A 2-bedroom listing with one total price is a full apartment. It is a room only if the message says so (a room, roommate, shared flat, or a price per room).
 - For housing, format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A". For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike"). For events, set size to the event type (e.g., "Concert", "Party", "Meetup") and rent to the entry price, or "Free" only if stated.
 - For dates, copy ONLY the exact availability/event date stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
 - Keep summary to ONE ultra-short factual sentence (max 15 words).`;
