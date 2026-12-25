@@ -1,3 +1,5 @@
+<img src="logo.png" width="80" alt="NYC Housing Watcher logo">
+
 # NYC Housing Watcher
 
 Always-on, low-token WhatsApp group watcher that filters NYC long-term apartment listings (text-only) using **Gemini Flash-Lite** and sends each match as an iPhone notification through [phone-notifications](https://github.com/Farfire/phone-notifications).
