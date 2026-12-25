@@ -257,7 +257,7 @@ test("customer burst across a newly joined community group: event alerts once, a
     },
     markRead: async (keys) => read.push(...keys.map((k) => k.id)),
   });
-  assert.deepEqual(sent, ["🎉 Free · Party · Bushwick\nFriday 9 PM\nIn Events"]);
+  assert.deepEqual(sent, ["🎉 Free · Party · Bushwick\nFriday 9 PM\nHost in Events\nRooftop party."]);
   assert.deepEqual(read.sort(), ["chat", "p1", "p2"]);
   store.close();
 });

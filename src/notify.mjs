@@ -7,20 +7,30 @@ function historyText(seen) {
 
 const known = (value) => (value && value !== "N/A" && value !== "Not mentioned" ? value : "");
 
-/** The text of one iPhone notification. The group comes last because long texts are cut; the full post is unread in WhatsApp. */
+/** WhatsApp gives an internal id or a phone number when it has no name for the sender. */
+const personName = (sender) => (sender && sender !== "Unknown" && !sender.endsWith("@lid") && !sender.startsWith("+") ? sender : "");
+
+/** The text of one iPhone notification, most important first because long texts are cut at the end. The full post is unread in WhatsApp. */
 export function formatAlert(msg, info, { groups = [msg.group_name], seen = null } = {}) {
   const isEvent = info.category === "event";
   const isExtra = isEvent || info.category === "deal";
   const icon = `${seen?.isRepost ? "🔁 " : ""}${isEvent ? "🎉" : isExtra ? "🏷️" : "🏠"}`;
   const headline = [
     known(info.rent) || (isExtra ? "Price N/A" : "Rent N/A"),
-    known(info.size) || (isEvent ? "Event" : isExtra ? "Offer" : "Size N/A"),
+    known(info.size?.replace(/\/N\/A$/, "")) || (isEvent ? "Event" : isExtra ? "Offer" : "Size N/A"),
     known(info.neighborhood) || "NYC",
   ].join(" · ");
-  const uniqueGroups = [...new Set(groups.filter(Boolean))];
-  const more = uniqueGroups.length > 1 ? ` +${uniqueGroups.length - 1}` : "";
-  const details = [known(info.dates), !isExtra || seen?.isRepost ? historyText(seen) : ""].filter(Boolean).join(" · ");
-  return [`${icon} ${headline}`, details, `In ${uniqueGroups[0] || msg.group_name}${more}`].filter(Boolean).join("\n");
+  const [group = msg.group_name, ...otherGroups] = new Set(groups.filter(Boolean));
+  const person = personName(msg.sender);
+  const dates = known(info.dates) || (isExtra ? "" : "No dates given");
+  return [
+    `${icon} ${headline}`,
+    [dates, !isExtra || seen?.isRepost ? historyText(seen) : ""].filter(Boolean).join(" · "),
+    person ? `${person} in ${group}` : `In ${group}`,
+    known(info.unclear) && `❓ ${info.unclear}`,
+    known(info.summary),
+    otherGroups.length && `Also in ${otherGroups.join(", ")}`,
+  ].filter(Boolean).join("\n");
 }
 
 /** Sends one notification through the phone-notifications Worker. Returns when it was accepted; throws otherwise. */

@@ -1,8 +1,11 @@
 const SYSTEM_PROMPT = `You filter WhatsApp group messages (New York and Boston groups) for a couple moving to NYC in spring 2027. Each message has a group name: if it states no city, assume the group's city.
 
 Return category="housing" (match=true) ONLY IF the message is OFFERING an apartment that fits ALL of:
-1. Full private apartment (studio, 1BR, or 2BR suitable for a couple). REJECT single rooms in shared apartments or roommate searches.
-   - REJECT 3 or more bedrooms, and any price quoted per room ("$2600/chambre").
+1. A full apartment that the couple would have to themselves, with 1 or 2 bedrooms, a bathroom and a kitchen.
+   - REJECT anything shared with other people: a room, a roommate search, coliving, a price per room ("$2600/chambre").
+   - REJECT every studio ("Studio disponible"), even when price, area and dates fit: it has no separate bedroom.
+   - REJECT 3 or more bedrooms, and a home stated to have no private bathroom or no kitchen.
+   - Missing or ambiguous information is never a reason to reject: if the message does not say how many bedrooms there are, or it could be either a full apartment or a room, match it and say so in "unclear".
    - In French, "2 chambres" with one total price is a full 2BR apartment (accept); "chambre dispo" or "une chambre" is a single room (reject).
 2. Dates: reject ONLY IF the message STATES something incompatible with a 6+ month stay starting around April, May or June 2027: a short sublet (days, weeks, a few months with a fixed end date), or a stated move-in date outside spring 2027.
    - No date and no lease length stated = this criterion PASSES. Agency ads often omit both; never reject an ad for missing dates.
@@ -26,9 +29,10 @@ Important:
 - Some messages include an attached image (has_image=true); read text and any image for listing details.
 - If price/rent is NOT mentioned, STILL mark match=true when the rest fits, and set rent to "N/A".
 - A 2-bedroom listing with one total price is a full apartment. It is a room only if the message says so (a room, roommate, shared flat, or a price per room).
-- For housing, format size compactly like "1B/1BA", "2B/1BA", "Studio", or "N/A". For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike"). For events, set size to the event type (e.g., "Concert", "Party", "Meetup") and rent to the entry price, or "Free" only if stated.
+- For housing, format size compactly from what the message STATES: "2B/1BA", "1B" when bathrooms are not stated, or "N/A". NEVER assume a number of bathrooms. For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike"). For events, set size to the event type (e.g., "Concert", "Party", "Meetup") and rent to the entry price, or "Free" only if stated.
 - For dates, copy ONLY the exact availability/event date stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
-- Keep summary to ONE ultra-short factual sentence (max 15 words).`;
+- unclear: for housing, what the couple must ask about because the message does not settle it, among: full apartment or room, number of bedrooms, number of bathrooms (max 8 words, e.g. "Bedrooms not stated", "May be a room, not a full apartment"). Otherwise "N/A". Never list the kitchen, price or dates here.
+- Keep summary to ONE ultra-short factual sentence (max 15 words), in English, adding what the other fields do not say (furnished, laundry, lease length, address, fees).`;
 
 const RESPONSE_SCHEMA = {
   type: "ARRAY",
@@ -42,9 +46,10 @@ const RESPONSE_SCHEMA = {
       size: { type: "STRING" },
       dates: { type: "STRING" },
       neighborhood: { type: "STRING" },
+      unclear: { type: "STRING" },
       summary: { type: "STRING" },
     },
-    required: ["id", "match", "category", "rent", "size", "dates", "neighborhood", "summary"],
+    required: ["id", "match", "category", "rent", "size", "dates", "neighborhood", "unclear", "summary"],
   },
 };
 

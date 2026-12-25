@@ -222,7 +222,7 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   assert.equal(sent.length, 1);
   assert.doesNotMatch(sent[0], /Unknown/);
   assert.doesNotMatch(sent[0], /wa\.me/);
-  assert.equal(sent[0], "🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · 🆕 First time seen\nIn Group A +1");
+  assert.equal(sent[0], "🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · 🆕 First time seen\nIn Group A\nFurnished studio available in Midtown West.\nAlso in Group B");
   assert.doesNotMatch(sent[0], /🔁/);
 
   // Cycle 2: later very similar repost -> sends again tagged with 🔁
@@ -245,7 +245,7 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   });
   assert.equal(s2.notified, 1);
   assert.equal(sent.length, 2);
-  assert.equal(sent[1], "🔁 🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · Posted 2 times since Dec 31\nIn Group A");
+  assert.equal(sent[1], "🔁 🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · Posted 2 times since Dec 31\nEmma in Group A\nFurnished studio available in Midtown West.");
   store.close();
 });
 
@@ -395,4 +395,14 @@ test("marks every skipped message in a batch read but leaves matches unread (e.g
   assert.deepEqual(marked.sort(), ["img1", "img2", "img3"]);
   assert.ok(!marked.includes("hit"));
   store.close();
+});
+
+test("a notification names the person, the exact group, the missing details and what is unclear", () => {
+  const msg = { sender: "Ana", group_name: "Group A" };
+  const info = { category: "housing", rent: "$3,000", size: "1B/N/A", dates: "N/A", neighborhood: "Astoria", unclear: "Bathrooms not stated", summary: "Furnished, 12-month lease." };
+  assert.equal(
+    formatAlert(msg, info, { groups: ["Group A", "Group B", "Group C"] }),
+    "🏠 $3,000 · 1B · Astoria\nNo dates given · 🆕 First time seen\nAna in Group A\n❓ Bathrooms not stated\nFurnished, 12-month lease.\nAlso in Group B, Group C"
+  );
+  for (const sender of ["123@lid", "+19175551234", "Unknown", null]) assert.match(formatAlert({ ...msg, sender }, info), /\nIn Group A\n/);
 });
