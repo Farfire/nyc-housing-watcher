@@ -28,7 +28,8 @@ export async function sendNotification(text, { url, token, fetchImpl = fetch }) 
   const res = await fetchImpl(`${url}/send`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ project: "nyc-housing-watcher", body: text }),
+    // WhatsApp has no link to one message or group, so a tap opens the app.
+    body: JSON.stringify({ project: "nyc-housing-watcher", body: text, url: "whatsapp://" }),
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`Notification HTTP ${res.status}`);
