@@ -21,12 +21,12 @@ export async function processPending({
   store,
   watchGroups,
   classify,
-  sendSlack,
-  sendRawSlack,
+  sendAlert,
+  sendNotice,
   markRead,
   onDecision,
   maxLlmCallsPerDay = 60,
-  maxSlackAlertsPerDay = 40,
+  maxAlertsPerDay = 40,
   maxAttempts = 5,
 }) {
   const stats = { classified: 0, matched: 0, notified: 0, markedRead: 0, errors: 0, capped: false };
@@ -37,9 +37,9 @@ export async function processPending({
     stats.capped = true;
     log({ decision: "capped", reason });
     const u = store.getDailyUsage(today);
-    if (!u.cap_notified && sendRawSlack) {
+    if (!u.cap_notified && sendNotice) {
       try {
-        await sendRawSlack(`⚠️ *NYC Housing Watcher safety cap reached* (${reason}). Paused until tomorrow UTC.`);
+        await sendNotice(`⚠️ Safety limit reached (${reason}). Paused until tomorrow.`);
         store.markCapNotified(today);
       } catch {}
     }
@@ -81,7 +81,7 @@ export async function processPending({
       }
       stats.classified += 1;
       if (r.match) {
-        // Matched -> never mark as read; leave unread in WhatsApp and queue for Slack delivery.
+        // Matched -> never mark as read; leave unread in WhatsApp and queue the notification.
         store.markMatched(msg.id, r);
         stats.matched += 1;
         log({
@@ -123,8 +123,8 @@ export async function processPending({
     }
 
     for (const cluster of clusters) {
-      if (store.getDailyUsage(today).slack_alerts >= maxSlackAlertsPerDay) {
-        await tripCap(`${maxSlackAlertsPerDay} Slack alerts today`);
+      if (store.getDailyUsage(today).slack_alerts >= maxAlertsPerDay) {
+        await tripCap(`${maxAlertsPerDay} alerts today`);
         break;
       }
       const lead = cluster.lead;
@@ -133,7 +133,7 @@ export async function processPending({
       const clusterIds = new Set(cluster.msgs.map((m) => m.id));
       const seen = findHistory(lead, history.filter((p) => !clusterIds.has(p.id)));
       try {
-        const slackTs = await sendSlack(lead, info, { groups, seen });
+        const slackTs = await sendAlert(lead, info, { groups, seen });
         store.recordSlackAlert(today);
         for (const m of cluster.msgs) store.markNotified(m.id, slackTs);
         stats.notified += 1;

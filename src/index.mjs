@@ -7,7 +7,7 @@ import { classifyBatch } from "./classifier.mjs";
 import { addCommunityGroups, listCommunityGroups } from "./groups.mjs";
 import { describeInbound, downloadImageBase64 } from "./message-content.mjs";
 import { processPending } from "./processor.mjs";
-import { postRawSlackText, postSlackAlert } from "./slack.mjs";
+import { formatAlert, sendNotification } from "./notify.mjs";
 import { openStore } from "./store.mjs";
 
 // Load local .env if present (production uses Fly secrets directly)
@@ -22,8 +22,8 @@ if (fs.existsSync(".env")) {
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
-const SLACK_CHANNEL_ID = process.env.SLACK_CHANNEL_ID;
+const NOTIFY_URL = process.env.NOTIFY_URL;
+const NOTIFY_TOKEN = process.env.NOTIFY_TOKEN;
 const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 300_000);
 const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 45_000);
 const DATA_DIR = process.env.DATA_DIR || "./data";
@@ -31,7 +31,7 @@ const DECISIONS_LOG = path.join(DATA_DIR, "decisions.jsonl");
 const WATCH_GROUPS = JSON.parse(process.env.WATCH_GROUPS_JSON || "{}");
 const WATCH_COMMUNITIES = (process.env.WATCH_COMMUNITIES || "").split(",").map((s) => s.trim()).filter(Boolean);
 
-for (const [k, v] of Object.entries({ GEMINI_API_KEY, SLACK_BOT_TOKEN, SLACK_CHANNEL_ID })) {
+for (const [k, v] of Object.entries({ GEMINI_API_KEY, NOTIFY_URL, NOTIFY_TOKEN })) {
   if (!v) throw new Error(`Missing required environment variable: ${k}`);
 }
 if (!Object.keys(WATCH_GROUPS).length) {
@@ -72,8 +72,8 @@ async function runCycle(reason) {
       store,
       watchGroups: WATCH_GROUPS,
       classify: (batch) => classifyBatch(batch, { apiKey: GEMINI_API_KEY, model: GEMINI_MODEL }),
-      sendSlack: (msg, info, opts) => postSlackAlert(msg, info, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID, ...opts }),
-      sendRawSlack: (text) => postRawSlackText(text, { token: SLACK_BOT_TOKEN, channelId: SLACK_CHANNEL_ID }),
+      sendAlert: (msg, info, opts) => sendNotification(formatAlert(msg, info, opts), { url: NOTIFY_URL, token: NOTIFY_TOKEN }),
+      sendNotice: (text) => sendNotification(text, { url: NOTIFY_URL, token: NOTIFY_TOKEN }),
       markRead: async (msgKeys) => {
         const keys = Array.isArray(msgKeys) ? msgKeys : [msgKeys];
         if (activeSock && keys.length) await activeSock.readMessages(keys);

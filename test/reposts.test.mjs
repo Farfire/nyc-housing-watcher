@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { processPending } from "../src/processor.mjs";
-import { formatSlackAlert } from "../src/slack.mjs";
+import { formatAlert } from "../src/notify.mjs";
 import { openStore } from "../src/store.mjs";
 
 const DAY = 86_400;
@@ -9,7 +9,7 @@ const T0 = 1_790_000_000;
 const adText = (area, beds, price) =>
   `Insta @agency\n📍 ${area}\n✨ ${beds} chambres\n🛁 1 salle de bain\n🧺 Laundry\n💰 ${price} $ / mois\n🛍️ proche des commerces, cafés, restaurants et supermarchés\n🏙️ quartier vivant, résidentiel et bien desservi`;
 
-/** Runs one cycle per batch of posts and returns the Slack alerts. */
+/** Runs one cycle per batch of posts and returns the notifications. */
 async function run(batches) {
   const store = openStore(":memory:");
   const sent = [];
@@ -26,8 +26,8 @@ async function run(batches) {
           const { rent = "N/A", size = "N/A", area = "N/A", category = "housing", match = true } = byId.get(id);
           return { id, match, category, rent, size, dates: "N/A", neighborhood: area, summary: "Listing." };
         }),
-      sendSlack: async (msg, info, opts) => {
-        sent.push(formatSlackAlert(msg, info, opts));
+      sendAlert: async (msg, info, opts) => {
+        sent.push(formatAlert(msg, info, opts));
         return `ts${sent.length}`;
       },
     });
@@ -44,9 +44,9 @@ test("reworded ad with the same price, size and area is a repost, counted across
     [{ id: "b", ts: T0 + 10 * DAY, text: "Still looking for a tenant, two bedrooms uptown", ...harlem, rent: "$1,600/mo", size: "2BR" }],
     [{ id: "c", ts: T0 + 24 * DAY, text: "Harlem flat, message me for a visit", ...harlem }],
   ]);
-  assert.match(sent[0], /^🏠 .*🆕 First time seen$/s);
-  assert.match(sent[1], /^🔁 \*Repost:\* 🏠 .*posted 2 times since Sep 21 \(10 days ago\)$/s);
-  assert.match(sent[2], /^🔁 \*Repost:\* 🏠 .*posted 3 times since Sep 21 \(24 days ago\)$/s);
+  assert.match(sent[0], /^🏠 .*🆕 First time seen\nIn /s);
+  assert.match(sent[1], /^🔁 🏠 .*Posted 2 times since Sep 21\nIn /s);
+  assert.match(sent[2], /^🔁 🏠 .*Posted 3 times since Sep 21\nIn /s);
 });
 
 test("same agency template for another apartment is not a repost and is not merged away", async () => {
@@ -58,7 +58,7 @@ test("same agency template for another apartment is not a repost and is not merg
     ],
   ]);
   assert.equal(sent.length, 3);
-  for (const s of sent) assert.match(s, /🆕 First time seen$/);
+  for (const s of sent) assert.match(s, /🆕 First time seen\n/);
 });
 
 test("price cut on the same ad is a repost and shows the old price", async () => {
@@ -66,7 +66,7 @@ test("price cut on the same ad is a repost and shows the old price", async () =>
     [{ id: "a", ts: T0, text: adText("Harlem", 2, 1800), ...harlem, rent: "$1800" }],
     [{ id: "b", ts: T0 + 7 * DAY, text: adText("Harlem", 2, 1600), ...harlem }],
   ]);
-  assert.match(sent[1], /^🔁 .*\(7 days ago\) · price was \$1800$/s);
+  assert.match(sent[1], /^🔁 .*Posted 2 times since Sep 21, was \$1800\nIn /s);
 });
 
 test("an earlier copy the filter skipped still counts", async () => {
@@ -83,7 +83,7 @@ test("a copy sent to another group minutes later is not a repost", async () => {
     [{ id: "a", ts: T0, text: adText("Harlem", 2, 1600), ...harlem }],
     [{ id: "b", ts: T0 + 300, text: adText("Harlem", 2, 1600), group: "Group B", ...harlem }],
   ]);
-  assert.match(sent[1], /^🏠 .*🆕 First seen less than 12 h ago$/s);
+  assert.match(sent[1], /^🏠 .*🆕 First seen less than 12 h ago\nIn /s);
 });
 
 test("photo-only posts and unknown details never look like reposts", async () => {
@@ -118,5 +118,5 @@ test("a repost caught up in the same batch after an outage is still flagged", as
     ],
   ]);
   assert.equal(sent.length, 2);
-  assert.match(sent[1], /^🔁 .*posted 2 times/s);
+  assert.match(sent[1], /^🔁 .*Posted 2 times/s);
 });

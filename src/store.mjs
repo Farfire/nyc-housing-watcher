@@ -16,7 +16,7 @@ export function openStore(dbPath) {
       status TEXT NOT NULL DEFAULT 'pending',
       is_match INTEGER DEFAULT 0,
       match_json TEXT,
-      slack_ts TEXT,
+      slack_ts TEXT, -- when the alert was sent; the slack_ names date from the Slack version
       attempts INTEGER NOT NULL DEFAULT 0,
       last_error TEXT,
       updated_at INTEGER NOT NULL

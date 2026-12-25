@@ -1,13 +1,13 @@
 /**
  * Customer-style flows: several inbound messages at once (text + fake photos),
- * then assert read receipts and Slack match the rules Fabian expects on his phone.
+ * then assert read receipts and notifications match the rules Fabian expects on his phone.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyBatch } from "../src/classifier.mjs";
 import { addCommunityGroups } from "../src/groups.mjs";
 import { processPending } from "../src/processor.mjs";
-import { formatSlackAlert } from "../src/slack.mjs";
+import { formatAlert } from "../src/notify.mjs";
 import { openStore } from "../src/store.mjs";
 
 const WATCH = { "120363111111111111@g.us": "NY HOUSING 2026" };
@@ -67,7 +67,7 @@ test("customer burst: only the housing offer stays unread; photos + chatter mark
   enqueueBurst(store);
 
   const readIds = [];
-  const slackBodies = [];
+  const alerts = [];
 
   const stats = await processPending({
     store,
@@ -97,8 +97,8 @@ test("customer burst: only the housing offer stays unread; photos + chatter mark
           summary: "Not a spring 2027 housing offer.",
         };
       }),
-    sendSlack: async (msg, info) => {
-      slackBodies.push({ id: msg.id, info });
+    sendAlert: async (msg, info) => {
+      alerts.push({ id: msg.id, info });
       return "1700000000.customer1";
     },
     markRead: async (keys) => {
@@ -115,12 +115,12 @@ test("customer burst: only the housing offer stays unread; photos + chatter mark
     [...readIds].sort(),
     ["noise-1", "noise-vid", "pic-a", "pic-b", "pic-c"].sort()
   );
-  assert.equal(slackBodies.length, 1);
-  assert.equal(slackBodies[0].id, "offer-text");
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].id, "offer-text");
   store.close();
 });
 
-test("customer burst: all irrelevant → every message marked read, no Slack", async () => {
+test("customer burst: all irrelevant → every message marked read, no notification", async () => {
   const store = openStore(":memory:");
   for (const id of ["img-only-1", "img-only-2"]) {
     store.enqueueMessage({
@@ -150,7 +150,7 @@ test("customer burst: all irrelevant → every message marked read, no Slack", a
         neighborhood: "NYC",
         summary: "Skip.",
       })),
-    sendSlack: async () => {
+    sendAlert: async () => {
       throw new Error("should not notify");
     },
     markRead: async (keys) => {
@@ -251,13 +251,13 @@ test("customer burst across a newly joined community group: event alerts once, a
       id: m.id, match: m.id === "ev", category: m.id === "ev" ? "event" : "skip",
       rent: "Free", size: "Party", dates: "Friday 9 PM", neighborhood: "Bushwick", summary: "Rooftop party.",
     })),
-    sendSlack: async (msg, info, opts) => {
-      sent.push(formatSlackAlert(msg, info, opts));
+    sendAlert: async (msg, info, opts) => {
+      sent.push(formatAlert(msg, info, opts));
       return "1700000000.event";
     },
     markRead: async (keys) => read.push(...keys.map((k) => k.id)),
   });
-  assert.deepEqual(sent, ["🎉 *Free · Party · Bushwick*\n*Date:* Friday 9 PM\nRooftop party.\n*By:* Host\n*Group:* Events"]);
+  assert.deepEqual(sent, ["🎉 Free · Party · Bushwick\nFriday 9 PM\nIn Events"]);
   assert.deepEqual(read.sort(), ["chat", "p1", "p2"]);
   store.close();
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { processPending } from "../src/processor.mjs";
-import { formatSlackAlert } from "../src/slack.mjs";
+import { formatAlert } from "../src/notify.mjs";
 import { openStore } from "../src/store.mjs";
 
 const WATCH_GROUPS = {
@@ -12,7 +12,7 @@ const WATCH_GROUPS = {
 test("uses zero LLM calls when there are no pending messages", async () => {
   const store = openStore(":memory:");
   let llmCalls = 0;
-  let slackCalls = 0;
+  let alertCalls = 0;
 
   const stats = await processPending({
     store,
@@ -21,14 +21,14 @@ test("uses zero LLM calls when there are no pending messages", async () => {
       llmCalls += 1;
       return [];
     },
-    sendSlack: async () => {
-      slackCalls += 1;
+    sendAlert: async () => {
+      alertCalls += 1;
       return "ts";
     },
   });
 
   assert.equal(llmCalls, 0);
-  assert.equal(slackCalls, 0);
+  assert.equal(alertCalls, 0);
   assert.deepEqual(stats, { classified: 0, matched: 0, notified: 0, markedRead: 0, errors: 0, capped: false });
   store.close();
 });
@@ -77,8 +77,8 @@ test("classifies, notifies matching apartment (even without rent), skips non-mat
           ? { id: "m1", match: true, rent: "N/A", size: "1B/1BA", dates: "May 2027 (6m)", neighborhood: "Williamsburg", summary: "Full 1BR lease takeover." }
           : { id: "m2", match: false, rent: "N/A", size: "1 room", dates: "10 days", neighborhood: "NYC", summary: "Short room sublet." }
       ),
-    sendSlack: async (msg, info) => {
-      sent.push({ id: msg.id, text: formatSlackAlert(msg, info) });
+    sendAlert: async (msg, info) => {
+      sent.push({ id: msg.id, text: formatAlert(msg, info) });
       return "1700000000.000100";
     },
   });
@@ -94,7 +94,7 @@ test("classifies, notifies matching apartment (even without rent), skips non-mat
   store.close();
 });
 
-test("retries failed Slack delivery on next cycle without re-calling Gemini", async () => {
+test("retries a failed notification on next cycle without re-calling Gemini", async () => {
   const store = openStore(":memory:");
   store.enqueueMessage({
     id: "m1",
@@ -118,13 +118,13 @@ test("retries failed Slack delivery on next cycle without re-calling Gemini", as
     }));
   };
 
-  // Cycle 1: Slack fails
+  // Cycle 1: sending fails
   const s1 = await processPending({
     store,
     watchGroups: WATCH_GROUPS,
     classify,
-    sendSlack: async () => {
-      throw new Error("Slack 503");
+    sendAlert: async () => {
+      throw new Error("HTTP 503");
     },
   });
   assert.equal(llmCalls, 1);
@@ -132,12 +132,12 @@ test("retries failed Slack delivery on next cycle without re-calling Gemini", as
   assert.equal(s1.errors, 1);
   assert.equal(store.getUnsentMatches().length, 1);
 
-  // Cycle 2: Slack recovers; Gemini must NOT be called again
+  // Cycle 2: sending recovers; Gemini must NOT be called again
   const s2 = await processPending({
     store,
     watchGroups: WATCH_GROUPS,
     classify,
-    sendSlack: async () => "1700000000.000200",
+    sendAlert: async () => "1700000000.000200",
   });
   assert.equal(llmCalls, 1);
   assert.equal(s2.notified, 1);
@@ -164,7 +164,7 @@ test("catches up automatically after a Gemini outage", async () => {
     classify: async () => {
       throw new Error("Gemini 503");
     },
-    sendSlack: async () => "ts",
+    sendAlert: async () => "ts",
   });
   assert.equal(s1.errors, 1);
   assert.equal(store.getUnclassified().length, 1);
@@ -182,7 +182,7 @@ test("catches up automatically after a Gemini outage", async () => {
         neighborhood: "Midtown East",
         summary: "Full 1BR for 6 months.",
       })),
-    sendSlack: async () => "1700000000.000300",
+    sendAlert: async () => "1700000000.000300",
   });
   assert.equal(s2.classified, 1);
   assert.equal(s2.notified, 1);
@@ -208,13 +208,13 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
       summary: "Furnished studio available in Midtown West.",
     }));
 
-  // Cycle 1: 2 cross-posts -> 1 merged Slack message with bulleted Groups, exact date, no phone link or Unknown
+  // Cycle 1: 2 cross-posts -> 1 merged notification naming the first group, exact date, no phone link or Unknown
   const s1 = await processPending({
     store,
     watchGroups: WATCH_GROUPS,
     classify,
-    sendSlack: async (msg, info, opts) => {
-      sent.push(formatSlackAlert(msg, info, opts));
+    sendAlert: async (msg, info, opts) => {
+      sent.push(formatAlert(msg, info, opts));
       return "1700000000.000400";
     },
   });
@@ -222,11 +222,10 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   assert.equal(sent.length, 1);
   assert.doesNotMatch(sent[0], /Unknown/);
   assert.doesNotMatch(sent[0], /wa\.me/);
-  assert.match(sent[0], /\*Available:\* May 10, 2027/);
-  assert.match(sent[0], /\*Groups:\*\n• Group A\n• Group B\n🆕 First time seen$/);
+  assert.equal(sent[0], "🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · 🆕 First time seen\nIn Group A +1");
   assert.doesNotMatch(sent[0], /🔁/);
 
-  // Cycle 2: later very similar repost -> sends again tagged with 🔁 *Repost*
+  // Cycle 2: later very similar repost -> sends again tagged with 🔁
   store.enqueueMessage({
     id: "c3",
     groupJid: "111@g.us",
@@ -239,15 +238,14 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
     store,
     watchGroups: WATCH_GROUPS,
     classify,
-    sendSlack: async (msg, info, opts) => {
-      sent.push(formatSlackAlert(msg, info, opts));
+    sendAlert: async (msg, info, opts) => {
+      sent.push(formatAlert(msg, info, opts));
       return "1700000000.000500";
     },
   });
   assert.equal(s2.notified, 1);
   assert.equal(sent.length, 2);
-  assert.match(sent[1], /^🔁 \*Repost:\* 🏠/);
-  assert.match(sent[1], /\*Group:\* Group A\n\*History:\* posted 2 times since Dec 31 \(3 days ago\)$/);
+  assert.equal(sent[1], "🔁 🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · Posted 2 times since Dec 31\nIn Group A");
   store.close();
 });
 
@@ -266,8 +264,8 @@ test("enforces daily LLM call cap and stops retrying poison messages after maxAt
       llmCalls += 1;
       return [];
     },
-    sendSlack: async () => "ts",
-    sendRawSlack: async (t) => warnings.push(t),
+    sendAlert: async () => "ts",
+    sendNotice: async (t) => warnings.push(t),
   });
   assert.equal(llmCalls, 0);
   assert.equal(s1.capped, true);
@@ -279,8 +277,8 @@ test("enforces daily LLM call cap and stops retrying poison messages after maxAt
     watchGroups: WATCH_GROUPS,
     maxLlmCallsPerDay: 0,
     classify: async () => [],
-    sendSlack: async () => "ts",
-    sendRawSlack: async (t) => warnings.push(t),
+    sendAlert: async () => "ts",
+    sendNotice: async (t) => warnings.push(t),
   });
   assert.equal(warnings.length, 1);
 
@@ -293,7 +291,7 @@ test("enforces daily LLM call cap and stops retrying poison messages after maxAt
       classify: async () => {
         throw new Error("bad");
       },
-      sendSlack: async () => "ts",
+      sendAlert: async () => "ts",
     });
   }
   assert.equal(store.getUnclassified(50, 2).length, 0);
@@ -332,8 +330,8 @@ test("marks only skipped messages as read, notifies deals with 🏷️, and logs
       { id: "d1", match: true, category: "deal", rent: "$90", size: "Tickets", dates: "Friday night", neighborhood: "NYC", summary: "Selling 2 Knicks tickets for $90 each." },
       { id: "s1", match: false, category: "skip", rent: "N/A", size: "N/A", dates: "N/A", neighborhood: "Brooklyn", summary: "Asking for dentist recommendation." },
     ],
-    sendSlack: async (msg, info, opts) => {
-      sent.push(formatSlackAlert(msg, info, opts));
+    sendAlert: async (msg, info, opts) => {
+      sent.push(formatAlert(msg, info, opts));
       return "1700000000.000900";
     },
     markRead: async (keys) => {
@@ -345,7 +343,7 @@ test("marks only skipped messages as read, notifies deals with 🏷️, and logs
   assert.equal(stats.notified, 1);
   assert.equal(stats.markedRead, 1);
   assert.deepEqual(marked, ["s1"]);
-  assert.match(sent[0], /^🏷️ \*\$90 · Tickets · NYC\*/);
+  assert.match(sent[0], /^🏷️ \$90 · Tickets · NYC\n/);
   assert.equal(decisions.length, 3);
   assert.equal(decisions.find((d) => d.id === "s1").marked_read, true);
   assert.equal(decisions.find((d) => d.decision === "notified").slack_ts, "1700000000.000900");
@@ -386,7 +384,7 @@ test("marks every skipped message in a batch read but leaves matches unread (e.g
           ? { id: "hit", match: true, category: "housing", rent: "$3,100", size: "1B/1BA", dates: "May 2027", neighborhood: "LIC", summary: "Full 1BR lease takeover." }
           : { id: m.id, match: false, category: "skip", rent: "N/A", size: "N/A", dates: "N/A", neighborhood: "NYC", summary: "Photo attachment." }
       ),
-    sendSlack: async () => "ts-album",
+    sendAlert: async () => "ts-album",
     markRead: async (keys) => {
       for (const key of keys) marked.push(key.id);
     },
