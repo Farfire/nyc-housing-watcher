@@ -9,3 +9,4 @@
 | 2026-12-25 22:21 | Only full apartments for two now: 1 or 2 bedrooms, no studios, rooms or roommates. Unclear ads are still sent and say what is unclear. Alerts name the person and the groups. Live check: 14 of 14 test ads right in 3 of 3 rounds; 22 of 22 tests pass. | [README](README.md) |
 | 2026-12-25 22:38 | Simpler alerts: they start with "New" or "Repost", sizes read "2 beds, 1 bath", and missing dates read "No dates". 22 of 22 tests pass. | [README](README.md) |
 | 2026-12-25 23:56 | New logo: a modern skyscraper with aligned windows. | [README](README.md) |
+| 2026-12-26 00:53 | Alerts now read like a text message: "1 bed in Astoria, $3,000", then the date and a few words. Reposts start with "Again". 22 of 22 tests pass. | [README](README.md) |

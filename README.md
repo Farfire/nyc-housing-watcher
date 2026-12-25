@@ -11,8 +11,8 @@ Always-on, low-token WhatsApp group watcher that filters NYC long-term apartment
 3. Every 5 minutes (and immediately on startup to catch up after any outage):
    - Uses **0 LLM tokens** when no new messages exist.
    - Batches pending text messages to **Gemini Flash-Lite** for structured JSON filtering (full apartment, 6+ months starting spring 2027, NYC area; matches even when rent, dates or lease length are omitted), plus useful deals (🏷️) and NYC events (🎉).
-   - Compares each match with every earlier stored post (price, size and area, or near-identical text). Alerts start with "New" or "Repost"; reposts show how often and since when. Copies sent to several groups within 12 hours are not reposts.
-   - Sends each match as one short notification (price, size, area, date, repost history, person, group, what is unclear, summary) and marks it notified only once it was accepted. The full post stays unread in WhatsApp. Failed notifications retry automatically on the next cycle without re-calling Gemini.
+   - Compares each match with every earlier stored post (price, size and area, or near-identical text). Reposts start with "Again" and show how often and since when. Copies sent to several groups within 12 hours are not reposts.
+   - Sends each match as one notification written like a text message (size, area, price, date, a few words, what is unclear, repost history, person and group) and marks it notified only once it was accepted. The full post stays unread in WhatsApp. Failed notifications retry automatically on the next cycle without re-calling Gemini.
 
 ## Local setup
 

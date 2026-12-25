@@ -32,7 +32,7 @@ Important:
 - For housing, format size compactly from what the message STATES: "2B/1BA", "1B" when bathrooms are not stated, or "N/A". NEVER assume a number of bathrooms. For deals, set size to the item type (e.g., "Tickets", "Furniture", "Bike"). For events, set size to the event type (e.g., "Concert", "Party", "Meetup") and rent to the entry price, or "Free" only if stated.
 - For dates, copy ONLY the exact availability/event date stated in the message (e.g., "May 10", "May 2027", "Apr 15 - Oct 15"). NEVER invent or extrapolate an end date. Set "N/A" if not stated.
 - unclear: for housing, what the couple must ask about because the message does not settle it, among: full apartment or room, number of bedrooms, number of bathrooms (max 8 words, e.g. "Bedrooms not stated", "May be a room, not a full apartment"). Otherwise "N/A". Never list the kitchen, price or dates here.
-- Keep summary to ONE ultra-short factual sentence (max 15 words), in English, adding what the other fields do not say (furnished, laundry, lease length, address, fees).`;
+- Keep summary to ONE ultra-short text-message sentence (max 8 words), in plain English, adding only what the other fields do not say (furnished, laundry, lease length, address, fees).`;
 
 const RESPONSE_SCHEMA = {
   type: "ARRAY",

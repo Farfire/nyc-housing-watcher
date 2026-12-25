@@ -1,6 +1,6 @@
 function historyText(seen) {
   if (!seen) return "";
-  if (!seen.isRepost) return "Seen less than 12 h ago";
+  if (!seen.isRepost) return "Seen earlier today";
   const since = new Date(seen.firstTs * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
   return `Posted ${seen.posts} times since ${since}${seen.oldRent ? `, was ${seen.oldRent}` : ""}`;
 }
@@ -18,26 +18,21 @@ function sizeText(size) {
 /** WhatsApp gives an internal id or a phone number when it has no name for the sender. */
 const personName = (sender) => (sender && sender !== "Unknown" && !sender.endsWith("@lid") && !sender.startsWith("+") ? sender : "");
 
-/** The text of one iPhone notification, most important first because long texts are cut at the end. The full post is unread in WhatsApp. */
+/** One iPhone notification, short like a text message: what and how much, when and details, who. The full post is unread in WhatsApp. */
 export function formatAlert(msg, info, { groups = [msg.group_name], seen = null } = {}) {
   const isEvent = info.category === "event";
   const isExtra = isEvent || info.category === "deal";
-  const headline = [
-    `${seen?.isRepost ? "Repost" : "New"}${isEvent ? " 🎉" : isExtra ? " 🏷️" : ""}`,
-    known(info.rent) || (isExtra ? "No price" : "No price"),
-    sizeText(info.size) || (isEvent ? "Event" : isExtra ? "Offer" : "No size"),
-    known(info.neighborhood) || "NYC",
-  ].join(" · ");
-  const [group = msg.group_name, ...otherGroups] = new Set(groups.filter(Boolean));
+  const what = sizeText(info.size) || (isEvent ? "Event" : isExtra ? "Offer" : "Apartment, size not given,");
+  const price = known(info.rent) || (isExtra ? "" : "no price given");
   const person = personName(msg.sender);
-  const dates = known(info.dates) || (isExtra ? "" : "No dates");
+  const group = groups.find(Boolean) || msg.group_name;
+  const sentence = (text) => text && `${text.replace(/[.\s]+$/, "")}.`;
   return [
-    headline,
-    [dates, !isExtra || seen?.isRepost ? historyText(seen) : ""].filter(Boolean).join(" · "),
-    person ? `${person} in ${group}` : `In ${group}`,
+    `${seen?.isRepost ? "Again: " : ""}${what} in ${known(info.neighborhood) || "NYC"}${price && `, ${price}`}${isEvent ? " 🎉" : isExtra ? " 🏷️" : ""}`,
+    [known(info.dates) || (isExtra ? "" : "No dates given"), known(info.summary)].map(sentence).filter(Boolean).join(" "),
     known(info.unclear) && `❓ ${info.unclear}`,
-    known(info.summary),
-    otherGroups.length && `Also in ${otherGroups.join(", ")}`,
+    !isExtra || seen?.isRepost ? historyText(seen) : "",
+    person ? `${person} in ${group}` : `In ${group}`,
   ].filter(Boolean).join("\n");
 }
 
