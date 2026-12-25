@@ -88,7 +88,7 @@ test("classifies, notifies matching apartment (even without rent), skips non-mat
   assert.equal(stats.notified, 1);
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /Group A/);
-  assert.match(sent[0].text, /1B\/1BA/);
+  assert.match(sent[0].text, /1 bed, 1 bath/);
   assert.equal(store.getUnclassified().length, 0);
   assert.equal(store.getUnsentMatches().length, 0);
   store.close();
@@ -222,10 +222,10 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   assert.equal(sent.length, 1);
   assert.doesNotMatch(sent[0], /Unknown/);
   assert.doesNotMatch(sent[0], /wa\.me/);
-  assert.equal(sent[0], "🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · 🆕 First time seen\nIn Group A\nFurnished studio available in Midtown West.\nAlso in Group B");
-  assert.doesNotMatch(sent[0], /🔁/);
+  assert.equal(sent[0], "New · $2,800/mo · Studio · Midtown West\nMay 10, 2027\nIn Group A\nFurnished studio available in Midtown West.\nAlso in Group B");
+  assert.doesNotMatch(sent[0], /Repost/);
 
-  // Cycle 2: later very similar repost -> sends again tagged with 🔁
+  // Cycle 2: later very similar repost -> sends again tagged Repost
   store.enqueueMessage({
     id: "c3",
     groupJid: "111@g.us",
@@ -245,7 +245,7 @@ test("merges cross-posts within one batch with bulleted groups and tags later si
   });
   assert.equal(s2.notified, 1);
   assert.equal(sent.length, 2);
-  assert.equal(sent[1], "🔁 🏠 $2,800/mo · Studio · Midtown West\nMay 10, 2027 · Posted 2 times since Dec 31\nEmma in Group A\nFurnished studio available in Midtown West.");
+  assert.equal(sent[1], "Repost · $2,800/mo · Studio · Midtown West\nMay 10, 2027 · Posted 2 times since Dec 31\nEmma in Group A\nFurnished studio available in Midtown West.");
   store.close();
 });
 
@@ -343,7 +343,7 @@ test("marks only skipped messages as read, notifies deals with 🏷️, and logs
   assert.equal(stats.notified, 1);
   assert.equal(stats.markedRead, 1);
   assert.deepEqual(marked, ["s1"]);
-  assert.match(sent[0], /^🏷️ \$90 · Tickets · NYC\n/);
+  assert.match(sent[0], /^New 🏷️ · \$90 · Tickets · NYC\n/);
   assert.equal(decisions.length, 3);
   assert.equal(decisions.find((d) => d.id === "s1").marked_read, true);
   assert.equal(decisions.find((d) => d.decision === "notified").slack_ts, "1700000000.000900");
@@ -402,7 +402,7 @@ test("a notification names the person, the exact group, the missing details and 
   const info = { category: "housing", rent: "$3,000", size: "1B/N/A", dates: "N/A", neighborhood: "Astoria", unclear: "Bathrooms not stated", summary: "Furnished, 12-month lease." };
   assert.equal(
     formatAlert(msg, info, { groups: ["Group A", "Group B", "Group C"] }),
-    "🏠 $3,000 · 1B · Astoria\nNo dates given · 🆕 First time seen\nAna in Group A\n❓ Bathrooms not stated\nFurnished, 12-month lease.\nAlso in Group B, Group C"
+    "New · $3,000 · 1 bed · Astoria\nNo dates\nAna in Group A\n❓ Bathrooms not stated\nFurnished, 12-month lease.\nAlso in Group B, Group C"
   );
   for (const sender of ["123@lid", "+19175551234", "Unknown", null]) assert.match(formatAlert({ ...msg, sender }, info), /\nIn Group A\n/);
 });

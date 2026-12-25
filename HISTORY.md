@@ -7,3 +7,4 @@
 | 2026-12-25 21:51 | Alerts now arrive as short iPhone notifications with the project logo instead of Slack: price, size, area, date, repost history, group. The full post stays unread in WhatsApp. 21 of 21 tests pass. | [README](README.md) |
 | 2026-12-25 22:11 | Tapping an alert opens WhatsApp. 21 of 21 tests pass. | [README](README.md) |
 | 2026-12-25 22:21 | Only full apartments for two now: 1 or 2 bedrooms, no studios, rooms or roommates. Unclear ads are still sent and say what is unclear. Alerts name the person and the groups. Live check: 14 of 14 test ads right in 3 of 3 rounds; 22 of 22 tests pass. | [README](README.md) |
+| 2026-12-25 22:38 | Simpler alerts: they start with "New" or "Repost", sizes read "2 beds, 1 bath", and missing dates read "No dates". 22 of 22 tests pass. | [README](README.md) |

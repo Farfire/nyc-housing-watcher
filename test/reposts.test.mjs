@@ -44,9 +44,9 @@ test("reworded ad with the same price, size and area is a repost, counted across
     [{ id: "b", ts: T0 + 10 * DAY, text: "Still looking for a tenant, two bedrooms uptown", ...harlem, rent: "$1,600/mo", size: "2BR" }],
     [{ id: "c", ts: T0 + 24 * DAY, text: "Harlem flat, message me for a visit", ...harlem }],
   ]);
-  assert.match(sent[0], /^🏠 .*🆕 First time seen\nAna in /s);
-  assert.match(sent[1], /^🔁 🏠 .*Posted 2 times since Sep 21\nAna in /s);
-  assert.match(sent[2], /^🔁 🏠 .*Posted 3 times since Sep 21\nAna in /s);
+  assert.match(sent[0], /^New · \$1600 · 2 beds, 1 bath · Harlem\nNo dates\nAna in /);
+  assert.match(sent[1], /^Repost · .*Posted 2 times since Sep 21\nAna in /s);
+  assert.match(sent[2], /^Repost · .*Posted 3 times since Sep 21\nAna in /s);
 });
 
 test("same agency template for another apartment is not a repost and is not merged away", async () => {
@@ -58,7 +58,7 @@ test("same agency template for another apartment is not a repost and is not merg
     ],
   ]);
   assert.equal(sent.length, 3);
-  for (const s of sent) assert.match(s, /🆕 First time seen\n/);
+  for (const s of sent) assert.match(s, /^New · /);
 });
 
 test("price cut on the same ad is a repost and shows the old price", async () => {
@@ -66,7 +66,7 @@ test("price cut on the same ad is a repost and shows the old price", async () =>
     [{ id: "a", ts: T0, text: adText("Harlem", 2, 1800), ...harlem, rent: "$1800" }],
     [{ id: "b", ts: T0 + 7 * DAY, text: adText("Harlem", 2, 1600), ...harlem }],
   ]);
-  assert.match(sent[1], /^🔁 .*Posted 2 times since Sep 21, was \$1800\nAna in /s);
+  assert.match(sent[1], /^Repost · .*Posted 2 times since Sep 21, was \$1800\nAna in /s);
 });
 
 test("an earlier copy the filter skipped still counts", async () => {
@@ -75,7 +75,7 @@ test("an earlier copy the filter skipped still counts", async () => {
     [{ id: "b", ts: T0 + 3 * DAY, text: adText("Harlem", 2, 1600), ...harlem }],
   ]);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /^🔁 /);
+  assert.match(sent[0], /^Repost · /);
 });
 
 test("a copy sent to another group minutes later is not a repost", async () => {
@@ -83,7 +83,7 @@ test("a copy sent to another group minutes later is not a repost", async () => {
     [{ id: "a", ts: T0, text: adText("Harlem", 2, 1600), ...harlem }],
     [{ id: "b", ts: T0 + 300, text: adText("Harlem", 2, 1600), group: "Group B", ...harlem }],
   ]);
-  assert.match(sent[1], /^🏠 .*🆕 First seen less than 12 h ago\nAna in /s);
+  assert.match(sent[1], /^New · .*Seen less than 12 h ago\nAna in /s);
 });
 
 test("photo-only posts and unknown details never look like reposts", async () => {
@@ -95,7 +95,7 @@ test("photo-only posts and unknown details never look like reposts", async () =>
     ],
   ]);
   assert.equal(sent.length, 3);
-  for (const s of sent) assert.doesNotMatch(s, /🔁/);
+  for (const s of sent) assert.doesNotMatch(s, /Repost/);
 });
 
 test("ads for two street addresses in one batch are both alerted", async () => {
@@ -118,5 +118,5 @@ test("a repost caught up in the same batch after an outage is still flagged", as
     ],
   ]);
   assert.equal(sent.length, 2);
-  assert.match(sent[1], /^🔁 .*Posted 2 times/s);
+  assert.match(sent[1], /^Repost · .*Posted 2 times/s);
 });

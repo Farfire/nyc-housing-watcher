@@ -1,11 +1,19 @@
 function historyText(seen) {
-  if (!seen) return "🆕 First time seen";
-  if (!seen.isRepost) return "🆕 First seen less than 12 h ago";
+  if (!seen) return "";
+  if (!seen.isRepost) return "Seen less than 12 h ago";
   const since = new Date(seen.firstTs * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
   return `Posted ${seen.posts} times since ${since}${seen.oldRent ? `, was ${seen.oldRent}` : ""}`;
 }
 
 const known = (value) => (value && value !== "N/A" && value !== "Not mentioned" ? value : "");
+
+/** "2B/1BA" as "2 beds, 1 bath"; anything else stays as it is. */
+function sizeText(size) {
+  const [, beds, baths] = known(size).match(/^(\d+)B(?:\/(\d+(?:\.\d+)?)BA|\/N\/A)?$/) || [];
+  if (!beds) return known(size);
+  const count = (n, word) => `${n} ${word}${n === "1" ? "" : "s"}`;
+  return [count(beds, "bed"), baths && count(baths, "bath")].filter(Boolean).join(", ");
+}
 
 /** WhatsApp gives an internal id or a phone number when it has no name for the sender. */
 const personName = (sender) => (sender && sender !== "Unknown" && !sender.endsWith("@lid") && !sender.startsWith("+") ? sender : "");
@@ -14,17 +22,17 @@ const personName = (sender) => (sender && sender !== "Unknown" && !sender.endsWi
 export function formatAlert(msg, info, { groups = [msg.group_name], seen = null } = {}) {
   const isEvent = info.category === "event";
   const isExtra = isEvent || info.category === "deal";
-  const icon = `${seen?.isRepost ? "🔁 " : ""}${isEvent ? "🎉" : isExtra ? "🏷️" : "🏠"}`;
   const headline = [
-    known(info.rent) || (isExtra ? "Price N/A" : "Rent N/A"),
-    known(info.size?.replace(/\/N\/A$/, "")) || (isEvent ? "Event" : isExtra ? "Offer" : "Size N/A"),
+    `${seen?.isRepost ? "Repost" : "New"}${isEvent ? " 🎉" : isExtra ? " 🏷️" : ""}`,
+    known(info.rent) || (isExtra ? "No price" : "No price"),
+    sizeText(info.size) || (isEvent ? "Event" : isExtra ? "Offer" : "No size"),
     known(info.neighborhood) || "NYC",
   ].join(" · ");
   const [group = msg.group_name, ...otherGroups] = new Set(groups.filter(Boolean));
   const person = personName(msg.sender);
-  const dates = known(info.dates) || (isExtra ? "" : "No dates given");
+  const dates = known(info.dates) || (isExtra ? "" : "No dates");
   return [
-    `${icon} ${headline}`,
+    headline,
     [dates, !isExtra || seen?.isRepost ? historyText(seen) : ""].filter(Boolean).join(" · "),
     person ? `${person} in ${group}` : `In ${group}`,
     known(info.unclear) && `❓ ${info.unclear}`,
