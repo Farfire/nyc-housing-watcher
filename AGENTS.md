@@ -4,7 +4,7 @@ Project-only rules and facts go here. Global rules: ~/.agents/AGENTS.md.
 
 ## Startup reading, `HISTORY.md`, and `reports/`
 - At the start of any task (small or big), read `AGENTS.md`, `PROJECT.md` (if present), and `HISTORY.md` (if present) first.
-- After any substantive task, write a concise report to `reports/YYYY-MM-DD_<short-slug>.md` (update the existing report on same-task follow-ups; create a new file for a different task), append one timestamped row (`YYYY-MM-DD HH:MM` | ≤5-line recap | link to report) to the append-only table in `HISTORY.md`, and commit and push to GitHub (never commit secrets or watched group mappings — this repo is public).
+- **Logging:** follow the `history-md` skill. Same task or a follow-up: update its row and its report. New task: add a row at the bottom of the `HISTORY.md` table (`YYYY-MM-DD HH:MM`, at most 5 lines, link to the report in `reports/`). Never delete or shorten another agent's row. This repository is public: never commit secrets or the watched group names.
 
 ## Privacy (public repository)
 - This repository is **public**. Never commit API keys, Slack tokens, Slack channel IDs, WhatsApp group names, WhatsApp JIDs, phone numbers, or WhatsApp auth state (`data/`).
