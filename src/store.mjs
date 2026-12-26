@@ -44,12 +44,6 @@ export function openStore(dbPath) {
       db.exec(`ALTER TABLE messages ADD COLUMN ${col}`);
     } catch {}
   }
-  // Older volumes used other names for the alert columns and the failed status.
-  for (const [table, from, to] of [["messages", "slack_ts", "alert_ts"], ["daily_usage", "slack_alerts", "alerts_sent"]]) {
-    const cols = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table).map((c) => c.name);
-    if (cols.includes(from)) db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
-  }
-  db.exec(`UPDATE messages SET status = 'alert_failed' WHERE status = 'slack_failed'`);
 
   const insertMsg = db.prepare(`
     INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, image_b64, status, updated_at)
