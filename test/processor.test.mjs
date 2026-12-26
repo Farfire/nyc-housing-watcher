@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { processPending } from "../src/processor.mjs";
 import { formatAlert } from "../src/notify.mjs";
@@ -346,7 +349,7 @@ test("marks only skipped messages as read, notifies deals with 🏷️, and logs
   assert.match(sent[0], /^Tickets in NYC, \$90 🏷️\n/);
   assert.equal(decisions.length, 3);
   assert.equal(decisions.find((d) => d.id === "s1").marked_read, true);
-  assert.equal(decisions.find((d) => d.decision === "notified").slack_ts, "1700000000.000900");
+  assert.equal(decisions.find((d) => d.decision === "notified").alert_ts, "1700000000.000900");
   assert.equal(decisions.find((d) => d.decision === "notified").marked_read, false);
   store.close();
 });
@@ -405,4 +408,23 @@ test("a notification names the person, the exact group, the missing details and 
     "1 bed in Astoria, $3,000\nNo dates given. Furnished, 12-month lease.\n❓ Bathrooms not stated\nAna in Group A"
   );
   for (const sender of ["123@lid", "+19175551234", "Unknown", null]) assert.match(formatAlert({ ...msg, sender }, info), /\nIn Group A$/);
+});
+
+test("an older database keeps its alerts when the columns are renamed", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "store-")), "old.db");
+  const old = openStore(file);
+  old.db.exec(`
+    ALTER TABLE messages RENAME COLUMN alert_ts TO slack_ts;
+    ALTER TABLE daily_usage RENAME COLUMN alerts_sent TO slack_alerts;
+    INSERT INTO daily_usage (day, slack_alerts) VALUES ('2026-12-25', 3);
+    INSERT INTO messages (id, group_jid, group_name, sender, ts, text, status, is_match, slack_ts, updated_at)
+      VALUES ('sent', 'g', 'G', 's', 1, 't', 'notified', 1, '17', 1), ('failed', 'g', 'G', 's', 2, 't', 'slack_failed', 1, NULL, 1);
+  `);
+  old.close();
+  for (let i = 0; i < 2; i++) {
+    const store = openStore(file);
+    assert.equal(store.getDailyUsage("2026-12-25").alerts_sent, 3);
+    assert.deepEqual(store.getUnsentMatches().map((m) => m.id), ["failed"]);
+    store.close();
+  }
 });

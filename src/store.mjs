@@ -16,7 +16,7 @@ export function openStore(dbPath) {
       status TEXT NOT NULL DEFAULT 'pending',
       is_match INTEGER DEFAULT 0,
       match_json TEXT,
-      slack_ts TEXT, -- when the alert was sent; the slack_ names date from the Slack version
+      alert_ts TEXT, -- when the alert was sent
       attempts INTEGER NOT NULL DEFAULT 0,
       last_error TEXT,
       updated_at INTEGER NOT NULL
@@ -33,7 +33,7 @@ export function openStore(dbPath) {
     CREATE TABLE IF NOT EXISTS daily_usage (
       day TEXT PRIMARY KEY,
       llm_calls INTEGER NOT NULL DEFAULT 0,
-      slack_alerts INTEGER NOT NULL DEFAULT 0,
+      alerts_sent INTEGER NOT NULL DEFAULT 0,
       cap_notified INTEGER NOT NULL DEFAULT 0
     );
   `);
@@ -44,6 +44,12 @@ export function openStore(dbPath) {
       db.exec(`ALTER TABLE messages ADD COLUMN ${col}`);
     } catch {}
   }
+  // Older volumes used other names for the alert columns and the failed status.
+  for (const [table, from, to] of [["messages", "slack_ts", "alert_ts"], ["daily_usage", "slack_alerts", "alerts_sent"]]) {
+    const cols = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table).map((c) => c.name);
+    if (cols.includes(from)) db.exec(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`);
+  }
+  db.exec(`UPDATE messages SET status = 'alert_failed' WHERE status = 'slack_failed'`);
 
   const insertMsg = db.prepare(`
     INSERT OR IGNORE INTO messages (id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, image_b64, status, updated_at)
@@ -73,20 +79,20 @@ export function openStore(dbPath) {
   const selectUnsentMatches = db.prepare(`
     SELECT id, group_jid, group_name, sender, sender_phone, msg_key_json, ts, text, match_json
     FROM messages
-    WHERE is_match = 1 AND (slack_ts IS NULL OR status = 'slack_failed') AND attempts < ?
+    WHERE is_match = 1 AND (alert_ts IS NULL OR status = 'alert_failed') AND attempts < ?
     ORDER BY ts ASC
     LIMIT ?
   `);
   // shortcut: compares against the full history in memory, add a time limit past ~50k messages.
   const selectHistory = db.prepare(`SELECT id, ts, text, match_json FROM messages ORDER BY ts ASC`);
-  const getDaily = db.prepare(`SELECT llm_calls, slack_alerts, cap_notified FROM daily_usage WHERE day = ?`);
+  const getDaily = db.prepare(`SELECT llm_calls, alerts_sent, cap_notified FROM daily_usage WHERE day = ?`);
   const incLlm = db.prepare(`
     INSERT INTO daily_usage (day, llm_calls) VALUES (?, 1)
     ON CONFLICT(day) DO UPDATE SET llm_calls = llm_calls + 1
   `);
-  const incSlack = db.prepare(`
-    INSERT INTO daily_usage (day, slack_alerts) VALUES (?, 1)
-    ON CONFLICT(day) DO UPDATE SET slack_alerts = slack_alerts + 1
+  const incAlerts = db.prepare(`
+    INSERT INTO daily_usage (day, alerts_sent) VALUES (?, 1)
+    ON CONFLICT(day) DO UPDATE SET alerts_sent = alerts_sent + 1
   `);
   const setCapNotified = db.prepare(`
     INSERT INTO daily_usage (day, cap_notified) VALUES (?, 1)
@@ -96,12 +102,12 @@ export function openStore(dbPath) {
     UPDATE messages SET status = 'skipped', is_match = 0, last_error = NULL, image_b64 = NULL, updated_at = ?
     WHERE id = ?
   `);
-  const updateMatchedPendingSlack = db.prepare(`
-    UPDATE messages SET status = 'slack_failed', is_match = 1, match_json = ?, image_b64 = NULL, updated_at = ?
+  const updateMatchedPending = db.prepare(`
+    UPDATE messages SET status = 'alert_failed', is_match = 1, match_json = ?, image_b64 = NULL, updated_at = ?
     WHERE id = ?
   `);
   const updateNotified = db.prepare(`
-    UPDATE messages SET status = 'notified', is_match = 1, slack_ts = ?, last_error = NULL, updated_at = ?
+    UPDATE messages SET status = 'notified', is_match = 1, alert_ts = ?, last_error = NULL, updated_at = ?
     WHERE id = ?
   `);
   const updateError = db.prepare(`
@@ -128,13 +134,13 @@ export function openStore(dbPath) {
       return selectHistory.all();
     },
     getDailyUsage(day = new Date().toISOString().slice(0, 10)) {
-      return getDaily.get(day) || { llm_calls: 0, slack_alerts: 0, cap_notified: 0 };
+      return getDaily.get(day) || { llm_calls: 0, alerts_sent: 0, cap_notified: 0 };
     },
     recordLlmCall(day = new Date().toISOString().slice(0, 10)) {
       incLlm.run(day);
     },
-    recordSlackAlert(day = new Date().toISOString().slice(0, 10)) {
-      incSlack.run(day);
+    recordAlert(day = new Date().toISOString().slice(0, 10)) {
+      incAlerts.run(day);
     },
     markCapNotified(day = new Date().toISOString().slice(0, 10)) {
       setCapNotified.run(day);
@@ -143,10 +149,10 @@ export function openStore(dbPath) {
       updateSkipped.run(Date.now(), id);
     },
     markMatched(id, matchObj) {
-      updateMatchedPendingSlack.run(JSON.stringify(matchObj), Date.now(), id);
+      updateMatchedPending.run(JSON.stringify(matchObj), Date.now(), id);
     },
-    markNotified(id, slackTs) {
-      updateNotified.run(slackTs, Date.now(), id);
+    markNotified(id, alertTs) {
+      updateNotified.run(alertTs, Date.now(), id);
     },
     markFailed(id, status, err) {
       updateError.run(status, String(err).slice(0, 500), Date.now(), id);

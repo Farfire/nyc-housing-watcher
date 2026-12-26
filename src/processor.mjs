@@ -123,7 +123,7 @@ export async function processPending({
     }
 
     for (const cluster of clusters) {
-      if (store.getDailyUsage(today).slack_alerts >= maxAlertsPerDay) {
+      if (store.getDailyUsage(today).alerts_sent >= maxAlertsPerDay) {
         await tripCap(`${maxAlertsPerDay} alerts today`);
         break;
       }
@@ -133,9 +133,9 @@ export async function processPending({
       const clusterIds = new Set(cluster.msgs.map((m) => m.id));
       const seen = findHistory(lead, history.filter((p) => !clusterIds.has(p.id)));
       try {
-        const slackTs = await sendAlert(lead, info, { groups, seen });
-        store.recordSlackAlert(today);
-        for (const m of cluster.msgs) store.markNotified(m.id, slackTs);
+        const alertTs = await sendAlert(lead, info, { groups, seen });
+        store.recordAlert(today);
+        for (const m of cluster.msgs) store.markNotified(m.id, alertTs);
         stats.notified += 1;
         log({
           ids: cluster.msgs.map((m) => m.id),
@@ -145,17 +145,17 @@ export async function processPending({
           repost: Boolean(seen?.isRepost),
           posts: seen?.posts ?? 1,
           marked_read: false,
-          slack_ts: slackTs,
+          alert_ts: alertTs,
           summary: info.summary,
         });
       } catch (err) {
-        for (const m of cluster.msgs) store.markFailed(m.id, "slack_failed", err);
+        for (const m of cluster.msgs) store.markFailed(m.id, "alert_failed", err);
         stats.errors += cluster.msgs.length;
         log({
           ids: cluster.msgs.map((m) => m.id),
           groups,
           category: info.category || "housing",
-          decision: "slack_failed",
+          decision: "alert_failed",
           marked_read: false,
           error: String(err),
           summary: info.summary,

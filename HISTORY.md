@@ -10,3 +10,4 @@
 | 2026-12-25 22:38 | Simpler alerts: they start with "New" or "Repost", sizes read "2 beds, 1 bath", and missing dates read "No dates". 22 of 22 tests pass. | [README](README.md) |
 | 2026-12-25 23:56 | New logo: a modern skyscraper with aligned windows. | [README](README.md) |
 | 2026-12-26 00:53 | Alerts now read like a text message: "1 bed in Astoria, $3,000", then the date and a few words. Reposts start with "Again". 22 of 22 tests pass. | [README](README.md) |
+| 2026-12-26 10:34 | Alert fields in the database and code renamed (`alert_ts`, `alerts_sent`, `alert_failed`), and the unused old chat-alert keys removed from the server. Same alerts as before. 23 of 23 tests pass. | [README](README.md) |
